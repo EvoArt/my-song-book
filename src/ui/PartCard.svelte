@@ -1,8 +1,10 @@
 <script lang="ts">
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
-  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Tune, type Version } from '../core/model'
+  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Tune, type Version, type WrittenChord } from '../core/model'
+  import { accompany } from '../core/music/chords'
   import * as fix from '../core/music/correct'
+  import { placeChords, transposeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
@@ -10,12 +12,13 @@
   import { loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop, type Layer } from '../platform/player'
+  import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
   import { attempt, save } from './store.svelte'
 
   let { song, part }: { song: Song; part: Part } = $props()
 
-  type Source = 'take' | 'tune' | 'both'
+  type Source = 'take' | 'tune' | 'both' | 'chords'
 
   const version = $derived(activeVersion(part))
   const recordingId = $derived(version.recordingId)
@@ -32,11 +35,15 @@
   let chosen = $state<number | null>(null)
   /** Earlier settings of this version, for undo. Lasts until another version is opened. */
   let history = $state.raw<Edits[]>([])
+  let showChords = $state(false)
+  /** A suggestion being heard and shown, but not chosen. */
+  let trying = $state.raw<{ name: string; chords: WrittenChord[] } | null>(null)
 
   $effect(() => {
     void versionId
     chosen = null
     history = []
+    trying = null
   })
 
   $effect(() => {
@@ -59,10 +66,16 @@
   })
 
   const written = $derived(listening && write(listening, song.beatsPerBar, version.edits))
-  const sheet = $derived(written && sheetFor(song, version.edits, written))
+  /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
+  const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
+  /** The chords the user chose, as sung. */
+  const chords = $derived(written && version.edits.chords ? placeChords(version.edits.chords, written) : [])
+  const sheet = $derived(
+    written && sheetFor(song, trying ? { ...version.edits, chords: chart(trying.chords, written) } : version.edits, written),
+  )
   const tempo = $derived(song.tempo ?? written?.tempo ?? 100)
   const tex = $derived(
-    sheet && toAlphaTex(sheet.notes, { title: song.title, key: sheet.key, tempo, beatsPerBar: song.beatsPerBar }),
+    sheet && toAlphaTex(sheet.notes, { title: song.title, key: sheet.key, tempo, beatsPerBar: song.beatsPerBar, chords: sheet.chords }),
   )
   /** The likeliest few, always including the one in use. */
   const keys = $derived.by(() => {
@@ -75,6 +88,7 @@
   const change = (work: () => void) =>
     attempt(async () => {
       stop()
+      trying = null
       work()
       await save(song)
     })
@@ -100,7 +114,8 @@
   /** Takes a corrected tune as the one to use from now on, and lets the chosen note be heard. */
   async function correct(next: Tune | null, select = chosen) {
     if (!next) return
-    await edit({ tune: next })
+    // The chords stay where they are on the page while a note is moved under them.
+    await edit({ tune: next, ...(chords.length && { chords: chart(chords, next) }) })
     choose(next.notes.length ? select : null)
   }
 
@@ -115,14 +130,24 @@
     choose(i < 0 ? null : i)
   }
 
+  function hear(name: string, chords: WrittenChord[]) {
+    const again = playing === 'tune' && trying?.name === name
+    stop()
+    trying = { name, chords }
+    if (!again) void start('tune')
+  }
+  const useChords = (next: WrittenChord[]) => written && edit({ chords: next.length ? chart(next, written) : undefined })
+
   // Once a tune has been corrected these work on the corrected notes rather than asking for a new reading.
+  // The chords keep their old beat map, and so move with the music.
+  const reread = (next: Tune | null) => next && edit({ tune: next })
   function changeTempo(by: 2 | 0.5) {
     if (!written) return
-    if (version.edits.tune) void correct(fix.scaleTempo(version.edits.tune, by))
+    if (version.edits.tune) void reread(fix.scaleTempo(version.edits.tune, by))
     else void edit({ tempo: written.tempo * by })
   }
   function moveBarLine(by: number) {
-    if (version.edits.tune) void correct(fix.shiftBar(version.edits.tune, by, song.beatsPerBar))
+    if (version.edits.tune) void reread(fix.shiftBar(version.edits.tune, by, song.beatsPerBar))
     else void edit({ barShift: (version.edits.barShift ?? 0) + by })
   }
 
@@ -152,6 +177,8 @@
     if (key) void change(() => (song.key = transposeKey(key, -song.transpose)))
   }
 
+  const endOf = (notes: Tune['notes']) => Math.max(0, ...notes.map((n) => n.tick + n.length))
+
   const start = (what: Source) =>
     attempt(async () => {
       const again = playing === what
@@ -175,15 +202,24 @@
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.6 })
       }
+      if (what === 'chords' && written && sheet) {
+        // Under the voice: at the pitch, tuning and timing it was sung with.
+        const sung = transposeChords(sheet.chords, -song.transpose)
+        const under = accompany(sung, endOf(written.notes), song.beatsPerBar, (t) => timeAt(written.beats, written.tempo, t))
+          .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
+        layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
+      }
       if (what === 'tune' && sheet) {
         const seconds = (ticks: number) => (ticks * 60) / (tempo * PPQ)
-        const first = sheet.notes[0]?.tick ?? 0
+        const first = Math.min(sheet.notes[0]?.tick ?? 0, sheet.chords[0]?.tick ?? Infinity)
         const notes = sheet.notes.map((n) => ({
           start: seconds(n.tick - first),
           end: seconds(n.tick - first + n.length),
           midi: n.pitch,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100 })
+        const under = accompany(sheet.chords, endOf(sheet.notes), song.beatsPerBar, (t) => seconds(t - first))
+        layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
         place = (s) => first + (s * tempo * PPQ) / 60
       }
 
@@ -225,12 +261,20 @@
     <button class="primary" onclick={() => start('take')}>{playing === 'take' ? 'Stop' : 'Play recording'}</button>
     {#if sheet?.notes.length}
       <button onclick={() => start('tune')}>{playing === 'tune' ? 'Stop' : 'Play written tune'}</button>
+      {#if sheet.chords.length}
+        <button onclick={() => start('chords')} title="Your recording, with the chords strummed under it">
+          {playing === 'chords' ? 'Stop' : 'Play with chords'}
+        </button>
+      {/if}
       {#if editing}
         <button onclick={() => start('both')} title="Both together, at the pitch you sang, to check the notes">
           {playing === 'both' ? 'Stop' : 'Play both'}
         </button>
       {/if}
       <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Music</button>
+      {#if editing}
+        <button aria-pressed={showChords} onclick={() => { showChords = !showChords; trying = null }}>Chords</button>
+      {/if}
     {/if}
     <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
   </div>
@@ -322,11 +366,18 @@
         {/if}
       </p>
     {/if}
+    {#if editing && showChords && tune}
+      <ChordPanel
+        {tune} songKey={song.key ?? written.keys[0].key} transpose={song.transpose} beatsPerBar={song.beatsPerBar}
+        chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords}
+      />
+    {/if}
   {/if}
 </section>
 
 <style>
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  h2 { min-width: max-content; }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0; border-block: 1px solid var(--line); }
   .settings div { display: flex; align-items: center; gap: 6px; }

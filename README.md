@@ -41,6 +41,8 @@ Then open http://localhost:5173 in Chrome or Edge.
 * If a note is wrong, tap it in the music. You can change its pitch or timing, split it, join it or delete it. On a
   computer, the arrow keys, Delete and Ctrl+Z work too.
 * If the bars start in the wrong place, move the bar line, also under *Edit*.
+* For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
+  like. *Play with chords* plays your own recording over them.
 
 ## Built with
 

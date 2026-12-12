@@ -1,6 +1,7 @@
 /** The written tune as alphaTex, the text format alphaTab draws notation and tab from. */
 
-import { SIXTEENTH, type Key, type WrittenNote } from '../model'
+import { SIXTEENTH, type Key, type WrittenChord, type WrittenNote } from '../model'
+import { chordName } from './chords'
 import { signatureOf } from './key'
 import { fingerTune } from './tab'
 
@@ -16,6 +17,8 @@ export interface SheetOptions {
   key: Key
   tempo: number
   beatsPerBar: number
+  /** Named above the stave. */
+  chords?: WrittenChord[]
 }
 
 /**
@@ -43,7 +46,7 @@ export function splitLength(from: number, to: number, isRest = false): number[] 
 }
 
 const DURATION: Record<number, string> = {
-  16: '1', 12: '2 {d}', 8: '2', 6: '4 {d}', 4: '4', 3: '8 {d}', 2: '8', 1: '16',
+  16: '1', 12: '2 d', 8: '2', 6: '4 d', 4: '4', 3: '8 d', 2: '8', 1: '16',
 }
 
 export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string {
@@ -52,15 +55,23 @@ export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string 
   const end = notes.reduce((m, n) => Math.max(m, n.tick + n.length), 0) / SIXTEENTH
   const bars: string[][] = Array.from({ length: Math.max(1, Math.ceil(end / bar)) }, () => [])
 
+  const quote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  const names = new Map((options.chords ?? []).map((c) => [c.tick / SIXTEENTH, quote(chordName(c, options.key))]))
+
   const write = (from: number, to: number, what: (first: boolean) => string | null) => {
     let first = true
     for (let at = from; at < to; ) {
       const b = Math.floor(at / bar)
-      const stop = Math.min(to, (b + 1) * bar)
+      // A name can only hang on the start of something, so a note held through a change is written as two, tied.
+      let stop = at + 1
+      while (stop < to && stop < (b + 1) * bar && !names.has(stop)) stop++
+      let name = names.get(at)
       for (const d of splitLength(at - b * bar, stop - b * bar, what(true) === null)) {
         const [duration, dot] = DURATION[d].split(' ')
-        bars[b].push(`${what(first) ?? 'r'}.${duration}${dot ? ` ${dot}` : ''}`)
+        const effects = [dot && 'd', name && `ch ${name}`].filter(Boolean).join(' ')
+        bars[b].push(`${what(first) ?? 'r'}.${duration}${effects && ` {${effects}}`}`)
         first = false
+        name = undefined
       }
       at = stop
     }
@@ -77,7 +88,6 @@ export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string 
   })
   write(at, bars.length * bar, () => null)
 
-  const quote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
   const ks = KS[options.key.mode][signatureOf(options.key) + 7]
   return [
     `\\title ${quote(options.title)}`,

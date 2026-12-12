@@ -24,9 +24,11 @@ export interface TimedNote {
   end: number
   /** May be fractional, to match a singer who is not at A = 440. */
   midi: number
+  /** Loudness, 1 for a tune. */
+  level?: number
 }
 
-/** A line of picked notes as one buffer. */
+/** Picked notes as one buffer. They may overlap. */
 export function renderLine(notes: TimedNote[], sampleRate: number): Float32Array<ArrayBuffer> {
   const release = 0.08
   const total = notes.reduce((m, n) => Math.max(m, n.end), 0) + release
@@ -37,7 +39,7 @@ export function renderLine(notes: TimedNote[], sampleRate: number): Float32Array
     const tail = release * sampleRate
     const y = pluck(n.midi, Math.round(held + tail), sampleRate)
     for (let i = 0; i < y.length && from + i < out.length; i++) {
-      out[from + i] += 0.6 * y[i] * Math.min(1, (y.length - i) / tail)
+      out[from + i] += 0.6 * (n.level ?? 1) * y[i] * Math.min(1, (y.length - i) / tail)
     }
   }
   return out

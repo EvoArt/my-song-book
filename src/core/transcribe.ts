@@ -2,7 +2,8 @@
 
 import { findNotes } from './dsp/notes'
 import { trackPitch } from './dsp/pitch'
-import type { Edits, HeardNote, Key, Song, Transcription, WrittenNote } from './model'
+import type { Edits, HeardNote, Key, Song, Transcription, WrittenChord, WrittenNote } from './model'
+import { placeChords, transposeChords } from './music/harmony'
 import { rankKeys, transposeKey } from './music/key'
 import { findRhythm } from './music/rhythm'
 import { octaveToFit } from './music/tab'
@@ -27,6 +28,8 @@ export function write(listening: Listening, beatsPerBar: number, edits: Edits = 
 
 export interface Sheet {
   notes: WrittenNote[]
+  /** Empty until the user chooses some. */
+  chords: WrittenChord[]
   /** The key it is written in, after transposing. */
   key: Key
   /** Semitones between what was sung and what is written. */
@@ -39,6 +42,7 @@ export function sheetFor(song: Pick<Song, 'transpose' | 'key'>, edits: Edits, t:
   const moved = wanted + 12 * octaveToFit(t.notes.map((n) => n.pitch + wanted))
   return {
     notes: t.notes.map((n) => ({ ...n, pitch: n.pitch + moved })),
+    chords: edits.chords ? transposeChords(placeChords(edits.chords, t), song.transpose) : [],
     key: transposeKey(song.key ?? t.keys[0].key, song.transpose),
     moved,
   }

@@ -35,7 +35,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/` | Pure TypeScript: no DOM, no Svelte, no Web Audio. Everything here is unit-tested |
 | `src/core/model.ts` | Song, Part, Version, Recording |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
-| `src/core/music/` | Key, rhythm (beat map), corrections, tab fingering, notation (alphaTex) |
+| `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
 | `src/ui/` | Svelte components |
@@ -74,6 +74,14 @@ because versions and undo share it. They work on pitches as sung, before transpo
 
 **`heard` and `notes` do not match by index.** They did until notes could be corrected. To find when a written note
 happens in the recording, use `timeAt(beats, tempo, tick)`.
+
+**Chords belong to a version of the tune, not to a part of their own.** `edits.chords` holds them with the beat map they
+were placed on, as sung, before transposing. `placeChords` finds where they fall when the tune is read at another speed
+or from another bar line. So a new reading must leave that map alone, and a correction to a note must save the chords
+again on the corrected tune's map, or they would follow the note.
+
+**The odds in `harmony.ts` are opinions.** They are written by hand. Do not replace them with Chordonomicon's, which
+are CC BY-NC, while this repository is public. Change them because of how something sounded to a person.
 
 **Transposing is done on the notes, then the tab is fingered again.** Shifting fret numbers gives unplayable
 tab.
@@ -126,6 +134,8 @@ estimate once and silently emptied about half of all takes.
 * One real singer, from a stem in `sam`: pitch within a quarter tone of librosa's pYIN in 99.6% of the frames pYIN
   was sure of, no octave errors. 88% of the note starts in sam's transcription found, 94% of those at the same
   pitch, and about a sixth more notes than it has. That is agreement with another program, not accuracy.
+* Chord suggestions have been looked at for four traditional tunes, and Twinkle gets its usual chords. Nobody has
+  listened to any of them.
 * No person has hummed or played into it yet, and the Android app has been built but not run.
 
 ## Lessons carried over from play-back and sam

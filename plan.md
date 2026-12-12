@@ -84,10 +84,12 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 
 - [ ] Strummed recording → chord chart, on the song's beat map. Start from play-back's
       `chordMatchScore` and sam's beat-synchronous Viterbi; add a bass-note term, as sam's `chords.py` does
-- [ ] Chord suggestions under a melody: several harmonisations, plain to adventurous, each playable to hear.
-      Viterbi over the key's chords with melody fit plus common-progression odds. Sam's Chordonomicon data is
-      CC BY-NC: fine for a personal app, a problem if this is ever sold
-- [ ] Chords shown above the stave, as shapes, with a capo option
+- [x] Chord suggestions under a melody: several harmonisations, plain to adventurous, each playable to hear, and each
+      chord changeable. The odds are written by hand, because sam's Chordonomicon data is CC BY-NC (built 2026-12-12,
+      not yet heard by a person)
+- [x] Chord names above the stave
+- [ ] Chord shapes, with a capo option
+- [ ] Add a chord where there is none, and move a change by a beat
 - [x] Correct notes on the page: pitch, start, length, split, join, add, delete, undo. Saved with the version, so
       re-analysis keeps them (built 2026-12-12, not yet tried by a person)
 - [ ] Record along: count-in, click or an existing part in headphones, with latency calibration

@@ -68,6 +68,26 @@ export interface Tune {
   tempo: number
 }
 
+export type Quality = 'major' | 'minor' | 'dim' | '7' | 'maj7' | 'm7' | 'm7b5'
+
+/** A chord as written. It lasts until the next one. */
+export interface WrittenChord {
+  tick: number
+  /** Pitch class, 0 = C. */
+  root: number
+  quality: Quality
+}
+
+/**
+ * Chords for a tune, and the beat map they were placed on. If the tune is later read at another speed or with its bar
+ * lines elsewhere, the two maps together say where each chord went. Pitches are as sung, like the tune's.
+ */
+export interface Chart {
+  chords: WrittenChord[]
+  beats: BeatMark[]
+  tempo: number
+}
+
 /** What a take comes to under its settings. Derived, so it can always be thrown away and recomputed. */
 export interface Transcription extends Tune {
   heard: HeardNote[]
@@ -90,6 +110,8 @@ export interface Edits {
    * `tempo` and `barShift` wait in case the user goes back to what was heard.
    */
   tune?: Tune
+  /** The chords the user chose to go with the tune. */
+  chords?: Chart
 }
 
 export interface Version {
