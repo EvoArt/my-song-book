@@ -1,0 +1,174 @@
+/**
+ * Uses the app the way a person does: a WAV of a hummed tune is the microphone, Edge is the browser.
+ * Builds first, so it is the real build that is tested. Screenshots go to `.e2e/`.
+ */
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+import { build, createServer, preview } from 'vite'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const out = resolve(root, '.e2e')
+rmSync(out, { recursive: true, force: true })
+mkdirSync(out, { recursive: true })
+
+// Borrow the unit tests' performer.
+const loader = await createServer({ root, logLevel: 'error', server: { middlewareMode: true }, appType: 'custom' })
+const { perform, HUMAN, TUNES } = await loader.ssrLoadModule('/test/support/hum.ts')
+const { encodeWav, toInt16 } = await loader.ssrLoadModule('/src/core/dsp/wav.ts')
+const wav = resolve(out, 'hum.wav')
+const hum = perform(TUNES.odeToJoy.line, { ...HUMAN, lead: 1.5 })
+writeFileSync(wav, encodeWav(toInt16(hum), 48000))
+await loader.close()
+const humSeconds = hum.length / 48000
+
+await build({ root, logLevel: 'error' })
+const server = await preview({ root, logLevel: 'error', preview: { port: 4179, strictPort: true } })
+const url = 'http://localhost:4179/'
+
+const launch = (audio) => chromium.launch({
+  channel: 'msedge',
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}%noloop`, '--autoplay-policy=no-user-gesture-required'],
+})
+const problems = []
+const watch = (page) => {
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`))
+  page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text()}`))
+  page.on('dialog', (d) => d.accept())
+  return page
+}
+const step = (name) => console.log(`  ${name}`)
+
+async function fits(page) {
+  // Not innerWidth: on a phone that grows along with content that is too wide.
+  const over = (await page.evaluate(() => document.documentElement.scrollWidth)) - page.viewportSize().width
+  assert.ok(over <= 0, `the page is ${over}px too wide`)
+}
+
+async function record(page, seconds) {
+  await page.getByRole('button', { name: 'Record', exact: true }).click()
+  await page.getByText('Tap to stop').waitFor()
+  await page.waitForTimeout(seconds * 1000)
+  await page.screenshot({ path: resolve(out, 'recording.png') })
+  await page.getByRole('button', { name: 'Stop recording' }).click()
+  await page.getByText('Where does it go?').waitFor()
+}
+
+let failed = false
+const browsers = []
+try {
+  const laptop = await launch(wav)
+  browsers.push(laptop)
+  const context = await laptop.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+  const page = watch(await context.newPage())
+  await page.goto(url)
+  await page.getByText('Nothing yet').waitFor()
+
+  step('hum a tune and start a song with it')
+  await record(page, humSeconds)
+  await page.screenshot({ path: resolve(out, 'filing.png') })
+  await page.getByLabel('Title').fill('Ode')
+  await page.getByRole('button', { name: 'Start the song' }).click()
+  await page.locator('.paper svg').first().waitFor({ timeout: 20000 })
+  await page.getByText('15 notes.').waitFor()
+  assert.equal(await page.getByLabel('Key', { exact: true }).inputValue(), 'D major')
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: resolve(out, 'song.png'), fullPage: true })
+
+  step('transpose it')
+  await page.getByLabel('Up a semitone').click()
+  await page.getByLabel('Up a semitone').click()
+  assert.equal(await page.getByLabel('Key', { exact: true }).inputValue(), 'E major')
+
+  step('play it, with the cursor following')
+  for (const name of ['Play recording', 'Play written tune', 'Play both']) {
+    await page.getByRole('button', { name }).click()
+    await page.locator('.cursor').waitFor({ timeout: 6000 })
+    if (name === 'Play written tune') await page.screenshot({ path: resolve(out, 'playing.png') })
+    await page.getByRole('button', { name: 'Stop' }).click()
+    await page.locator('.cursor').waitFor({ state: 'detached' })
+  }
+
+  step('duplicate the version and edit only the copy')
+  await page.getByRole('button', { name: 'Duplicate' }).click()
+  await page.getByRole('button', { name: 'Double' }).click()
+  await page.getByText(/Heard at (19|20|21)\d bpm/).waitFor()
+  await page.getByLabel('Version of Tune').selectOption({ label: 'Take 1' })
+  await page.getByText(/Heard at 10\d bpm/).waitFor()
+
+  step('everything is still there after a reload')
+  await page.reload()
+  await page.getByText('15 notes.').waitFor()
+  assert.equal(await page.getByLabel('Key', { exact: true }).inputValue(), 'E major')
+  assert.deepEqual(await page.getByLabel('Version of Tune').locator('option').allTextContents(), ['Take 1', 'Take 1 (edit)'])
+
+  step('save as a file')
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save as a file' }).click()
+  const file = resolve(out, 'Ode.songbook.zip')
+  await (await downloading).saveAs(file)
+  assert.ok(readFileSync(file).length > 100_000)
+
+  step('open it on a phone, offline, and add a strum to it')
+  const phoneContext = await laptop.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' })
+  const phone = watch(await phoneContext.newPage())
+  await phone.goto(url)
+  await phone.evaluate(() => navigator.serviceWorker.ready)
+  await phone.waitForTimeout(1500)
+  await phoneContext.setOffline(true)
+  await phone.reload()
+  await phone.locator('input[type=file]').setInputFiles(file)
+  await phone.getByRole('link', { name: /Ode/ }).waitFor()
+  await phone.screenshot({ path: resolve(out, 'phone-home.png') })
+  await phone.getByRole('link', { name: /Ode/ }).click()
+  await phone.getByRole('button', { name: 'Music' }).click()
+  await phone.locator('.paper svg').first().waitFor({ timeout: 20000 })
+  await phone.waitForTimeout(500)
+  await fits(phone)
+  await phone.screenshot({ path: resolve(out, 'phone-song.png'), fullPage: true })
+  await phone.setViewportSize({ width: 320, height: 640 })
+  await phone.getByRole('button', { name: 'Edit' }).click()
+  await fits(phone)
+  await phone.getByRole('button', { name: 'Edit' }).click()
+  await phone.setViewportSize({ width: 360, height: 740 })
+  await record(phone, 2)
+  await phone.getByRole('button', { name: 'Strumming' }).click()
+  await phone.screenshot({ path: resolve(out, 'phone-filing.png') })
+  await phone.getByRole('button', { name: 'Add to song' }).click()
+  await phone.getByText('Chords are not written out yet').waitFor()
+
+  step('a removed version leaves its recording in loose takes')
+  await phone.getByRole('region', { name: 'Strumming' }).getByRole('button', { name: 'Edit' }).click()
+  await phone.getByRole('region', { name: 'Strumming' }).getByRole('button', { name: 'Remove' }).click()
+  await phone.getByRole('link', { name: 'All songs' }).click()
+  await phone.getByText('Loose takes').waitFor()
+
+  step('a muted microphone is named as such')
+  const silent = resolve(out, 'silence.wav')
+  writeFileSync(silent, encodeWav(new Int16Array(48000 * 3), 48000))
+  const muted = await launch(silent)
+  browsers.push(muted)
+  const quiet = watch(await muted.newPage())
+  await quiet.goto(url)
+  await quiet.getByRole('button', { name: 'Record', exact: true }).click()
+  await quiet.getByText('Tap to stop').waitFor()
+  await quiet.waitForTimeout(800)
+  await quiet.getByRole('button', { name: 'Stop recording' }).click()
+  await quiet.getByText('pure silence').waitFor()
+
+  assert.deepEqual(problems, [])
+  console.log('All good. Screenshots are in .e2e/')
+} catch (e) {
+  failed = true
+  console.error(e)
+  if (problems.length) console.error(problems.join('\n'))
+  for (const b of browsers) for (const c of b.contexts()) for (const [i, p] of c.pages().entries()) {
+    await p.screenshot({ path: resolve(out, `failed-${i}.png`) }).catch(() => {})
+  }
+} finally {
+  for (const b of browsers) await b.close()
+  await server.close()
+}
+process.exit(failed ? 1 : 0)

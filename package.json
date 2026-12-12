@@ -1,0 +1,41 @@
+{
+  "name": "my-song-book",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "node tools/vitest.mjs",
+    "measure": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure.test.ts",
+    "measure:voice": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-voice.test.ts",
+    "e2e": "node tools/e2e.mjs",
+    "phone": "node tools/phone.mjs",
+    "apk": "node tools/apk.mjs"
+  },
+  "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2",
+    "@coderline/alphatab": "^1.9.0",
+    "fflate": "^0.8.4",
+    "idb": "^8.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^26.6.12",
+    "fake-indexeddb": "^6.2.9",
+    "playwright-core": "^1.66.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.8.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}

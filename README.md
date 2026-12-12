@@ -1,0 +1,46 @@
+# My Song Book
+
+A songwriting notebook. Hum a tune and it becomes the start of a song: music notation, guitar tab and a suggested
+key, which you can transpose and play back. Record more parts, or more versions of a part, and keep the best.
+
+Everything runs on your own device. There is no account, and nothing is uploaded.
+
+**Early days.** Tunes work. Strumming and beats can be recorded and played back, but are not turned into chords or
+drums yet. [plan.md](plan.md) says what is coming.
+
+## On an Android phone
+
+1. On the phone, open the [latest release](https://github.com/EvoArt/my-song-book/releases/latest) and download the
+   file ending in `.apk`.
+2. Open it. Android asks once whether to allow installing apps from your browser; say yes.
+3. Press the red button and hum. Android asks for the microphone the first time.
+
+To update, install the newer file over the top. **Do not uninstall first: that deletes your songs.** Use *Edit* and
+*Music* on a song to see and correct the notation.
+
+To move a song to another device, open it, choose *Send song*, and use *Open a song file* at the other end. Do the
+same now and then as a backup.
+
+Needs Android 8 or later.
+
+## On a computer
+
+With [Node](https://nodejs.org) 22 or later:
+
+```
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173 in Chrome or Edge.
+
+## Getting a good result
+
+* Hum or sing "da da da", one note at a time, close to the phone and somewhere quiet.
+* If the rhythm comes out at half or double speed, use *Half* or *Double* under *Edit*.
+* If the bars start in the wrong place, move the bar line, also under *Edit*.
+
+## Built with
+
+[alphaTab](https://alphatab.net) (MPL-2.0) and the [Bravura](https://github.com/steinbergmedia/bravura) font (OFL-1.1)
+draw the music. [Svelte](https://svelte.dev) and [Capacitor](https://capacitorjs.com) (MIT) make the app.

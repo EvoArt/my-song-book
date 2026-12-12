@@ -1,0 +1,54 @@
+/** What the Android app does differently from the browser. */
+
+import { KeepAwake } from '@capacitor-community/keep-awake'
+import { Capacitor } from '@capacitor/core'
+import { Directory, Filesystem } from '@capacitor/filesystem'
+import { Share } from '@capacitor/share'
+
+export const isApp = Capacitor.isNativePlatform()
+
+/** A multiple of 3, so that pieces of base64 join up without padding in the middle. */
+const PIECE = 3 * 256 * 1024
+
+export function* base64Pieces(bytes: Uint8Array): Generator<string> {
+  for (let at = 0; at < bytes.length; at += PIECE) {
+    let text = ''
+    const piece = bytes.subarray(at, at + PIECE)
+    // In steps, because one call cannot take this many arguments.
+    for (let i = 0; i < piece.length; i += 8192) text += String.fromCharCode(...piece.subarray(i, i + 8192))
+    yield btoa(text)
+  }
+}
+
+/** Opens Android's share menu on a file. Written in pieces: a long song is too big to cross to Android in one go. */
+export async function shareFile(name: string, bytes: Uint8Array): Promise<void> {
+  const path = `share/${name}`
+  const directory = Directory.Cache
+  await Filesystem.rmdir({ path: 'share', directory, recursive: true }).catch(() => {})
+  await Filesystem.mkdir({ path: 'share', directory, recursive: true })
+  let first = true
+  for (const data of base64Pieces(bytes)) {
+    if (first) await Filesystem.writeFile({ path, directory, data })
+    else await Filesystem.appendFile({ path, directory, data })
+    first = false
+  }
+  const { uri } = await Filesystem.getUri({ path, directory })
+  try {
+    await Share.share({ title: name, files: [uri] })
+  } catch (e) {
+    // Closing the menu without choosing anything is reported as an error. It is not one.
+    if (!/cancel/i.test(String((e as Error).message))) throw e
+  }
+}
+
+/** Stops the screen from sleeping. Returns how to let it sleep again. Never fails: a take matters more. */
+export async function keepAwake(): Promise<() => Promise<void>> {
+  if (isApp) {
+    await KeepAwake.keepAwake().catch(() => {})
+    return () => KeepAwake.allowSleep().catch(() => {})
+  }
+  const lock = await navigator.wakeLock?.request('screen').catch(() => null)
+  return async () => {
+    await lock?.release().catch(() => {})
+  }
+}
