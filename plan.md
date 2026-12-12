@@ -12,7 +12,7 @@ notation and tab, chords, beats, alternative versions of each part, tuning and t
 | Hum a tune into the phone; start a new song or add to an existing one | M1 |
 | Melody as music notation and guitar tab | M1 |
 | Transposable key | M1 |
-| Alternative versions of a part: separate recordings, or separate edits of one | M1 (model, recordings), M3 (edits) |
+| Alternative versions of a part: separate recordings, or separate edits of one | M1 (recordings), M2 (notes), M3 (audio) |
 | Phone stays simple (capture and playback); the laptop does the heavy work | M1, M2 |
 | Strum chords and get the chords written down | M2 |
 | Chord and key suggestions from a melody | Key in M1, chords in M2 |
@@ -88,7 +88,8 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
       Viterbi over the key's chords with melody fit plus common-progression odds. Sam's Chordonomicon data is
       CC BY-NC: fine for a personal app, a problem if this is ever sold
 - [ ] Chords shown above the stave, as shapes, with a capo option
-- [ ] **First in M2.** Edit notes on the page: nudge, split, join, delete, retime. Saved as edits, so re-analysis keeps them
+- [x] Correct notes on the page: pitch, start, length, split, join, add, delete, undo. Saved with the version, so
+      re-analysis keeps them (built 2026-12-12, not yet tried by a person)
 - [ ] Record along: count-in, click or an existing part in headphones, with latency calibration
 - [ ] Sync between phone and laptop. Needs a choice from the user (see below)
 

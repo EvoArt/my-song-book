@@ -61,12 +61,16 @@ export interface BeatMark {
   tick: number
 }
 
-/** What the analysis made of a take. Derived, so it can always be thrown away and recomputed. */
-export interface Transcription {
+/** A tune on the page, and how it lines up with the recording. */
+export interface Tune {
   notes: WrittenNote[]
-  heard: HeardNote[]
   beats: BeatMark[]
   tempo: number
+}
+
+/** What a take comes to under its settings. Derived, so it can always be thrown away and recomputed. */
+export interface Transcription extends Tune {
+  heard: HeardNote[]
   /** The singer's offset from A = 440, in cents. */
   tuning: number
   /** Best first. */
@@ -81,6 +85,11 @@ export interface Edits {
   barShift?: number
   /** Octaves added to the written pitch. */
   octave?: number
+  /**
+   * The tune as corrected by hand. Once this is here it is what gets written: the analysis no longer has a say, and
+   * `tempo` and `barShift` wait in case the user goes back to what was heard.
+   */
+  tune?: Tune
 }
 
 export interface Version {

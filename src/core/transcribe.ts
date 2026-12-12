@@ -21,7 +21,7 @@ export function listen(samples: Float32Array, sampleRate: number): Listening {
 
 /** The quick half: what the notes mean under the current settings. */
 export function write(listening: Listening, beatsPerBar: number, edits: Edits = {}): Transcription {
-  const { notes, beats, tempo } = findRhythm(listening.heard, { beatsPerBar, tempo: edits.tempo, barShift: edits.barShift })
+  const { notes, beats, tempo } = edits.tune ?? findRhythm(listening.heard, { beatsPerBar, tempo: edits.tempo, barShift: edits.barShift })
   return { notes, beats, tempo, heard: listening.heard, tuning: listening.tuning, keys: rankKeys(notes) }
 }
 

@@ -3,7 +3,8 @@
 A songwriting notebook. Hum a tune or strum chords into it, and the recording becomes the start of a song, or
 another part of one, with notation, guitar tab, versions, and later chords, beats and a mix.
 
-Read `plan.md` for what is being built and in what order. Update its checkboxes as work lands.
+Read `plan.md` for what is being built and in what order. Update its checkboxes as work lands. `HANDOVER.md` is where
+the last session stopped and what comes next.
 
 Phone (Android) = capture and playback, kept simple. Laptop (Windows) = the heavy work. One web app serves both: in
 the browser on the laptop, wrapped by Capacitor as an APK on the phone.
@@ -34,7 +35,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/` | Pure TypeScript: no DOM, no Svelte, no Web Audio. Everything here is unit-tested |
 | `src/core/model.ts` | Song, Part, Version, Recording |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
-| `src/core/music/` | Key, rhythm (beat map), tab fingering, notation (alphaTex) |
+| `src/core/music/` | Key, rhythm (beat map), corrections, tab fingering, notation (alphaTex) |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
 | `src/ui/` | Svelte components |
@@ -66,6 +67,13 @@ and never moved into a scale. A note outside the guessed key is probably meant.
 
 **A key or tempo is a guess until the user says otherwise.** Show the alternatives. Once the user sets one,
 re-analysis must not overwrite it.
+
+**A corrected tune belongs to the user.** Once `edits.tune` exists, `write` uses it and the analysis has no say. Only
+"Back to what was heard" removes it. Corrections in `correct.ts` return a new tune and never change the old one,
+because versions and undo share it. They work on pitches as sung, before transposing.
+
+**`heard` and `notes` do not match by index.** They did until notes could be corrected. To find when a written note
+happens in the recording, use `timeAt(beats, tempo, tick)`.
 
 **Transposing is done on the notes, then the tab is fingered again.** Shifting fret numbers gives unplayable
 tab.

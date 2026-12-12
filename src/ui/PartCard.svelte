@@ -1,14 +1,16 @@
 <script lang="ts">
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
-  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Version } from '../core/model'
-  import { keyName, transposeKey } from '../core/music/key'
+  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Tune, type Version } from '../core/model'
+  import * as fix from '../core/music/correct'
+  import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { sheetFor, write, type Listening } from '../core/transcribe'
   import { loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop, type Layer } from '../platform/player'
+  import NoteTools from './NoteTools.svelte'
   import { attempt, save } from './store.svelte'
 
   let { song, part }: { song: Song; part: Part } = $props()
@@ -17,6 +19,7 @@
 
   const version = $derived(activeVersion(part))
   const recordingId = $derived(version.recordingId)
+  const versionId = $derived(version.id)
   let listening = $state.raw<Listening | null>(null)
   let problem = $state('')
   /** A phone starts with just the playback; the music and the corrections are there when asked for. */
@@ -25,6 +28,16 @@
   let editing = $state(roomy)
   let playing = $state<Source | null>(null)
   let tick = $state<number | null>(null)
+  /** Which note is being corrected. */
+  let chosen = $state<number | null>(null)
+  /** Earlier settings of this version, for undo. Lasts until another version is opened. */
+  let history = $state.raw<Edits[]>([])
+
+  $effect(() => {
+    void versionId
+    chosen = null
+    history = []
+  })
 
   $effect(() => {
     if (part.kind !== 'tune') return
@@ -65,7 +78,72 @@
       work()
       await save(song)
     })
-  const edit = (edits: Partial<Edits>) => change(() => Object.assign(version.edits, edits))
+  const edit = (edits: Partial<Edits>) =>
+    change(() => {
+      history = [...history, $state.snapshot(version.edits) as Edits]
+      version.edits = { ...version.edits, ...edits }
+    })
+
+  function undo() {
+    const last = history.at(-1)
+    if (!last) return
+    void change(() => {
+      version.edits = last
+      history = history.slice(0, -1)
+    })
+  }
+
+  const tune = $derived<Tune | null>(written && { notes: written.notes, beats: written.beats, tempo: written.tempo })
+  const note = $derived(chosen === null ? null : (sheet?.notes[chosen] ?? null))
+  const slower = $derived(version.edits.tune ? fix.scaleTempo(version.edits.tune, 0.5) : null)
+
+  /** Takes a corrected tune as the one to use from now on, and lets the chosen note be heard. */
+  async function correct(next: Tune | null, select = chosen) {
+    if (!next) return
+    await edit({ tune: next })
+    choose(next.notes.length ? select : null)
+  }
+
+  function choose(i: number | null) {
+    chosen = i
+    const n = i === null ? null : sheet?.notes[i]
+    if (n) void attempt(async () => void (await play([{ samples: renderLine([{ start: 0, end: 0.4, midi: n.pitch }], 44100), sampleRate: 44100 }], () => {})))
+  }
+
+  function pick(at: number | null) {
+    const i = at === null ? -1 : (sheet?.notes.findIndex((n) => at >= n.tick && at < n.tick + n.length) ?? -1)
+    choose(i < 0 ? null : i)
+  }
+
+  // Once a tune has been corrected these work on the corrected notes rather than asking for a new reading.
+  function changeTempo(by: 2 | 0.5) {
+    if (!written) return
+    if (version.edits.tune) void correct(fix.scaleTempo(version.edits.tune, by))
+    else void edit({ tempo: written.tempo * by })
+  }
+  function moveBarLine(by: number) {
+    if (version.edits.tune) void correct(fix.shiftBar(version.edits.tune, by, song.beatsPerBar))
+    else void edit({ barShift: (version.edits.barShift ?? 0) + by })
+  }
+
+  function onkey(e: KeyboardEvent) {
+    if (!tune?.notes.length) return
+    const last = tune.notes.length - 1
+    const i = chosen
+    const keys: Record<string, () => unknown> = {
+      ArrowLeft: () => choose(i === null ? last : Math.max(0, i - 1)),
+      ArrowRight: () => choose(i === null ? 0 : Math.min(last, i + 1)),
+      ArrowUp: () => i !== null && correct(fix.movePitch(tune, i, 1)),
+      ArrowDown: () => i !== null && correct(fix.movePitch(tune, i, -1)),
+      Delete: () => i !== null && correct(fix.removeNote(tune, i), Math.max(0, i - 1)),
+      Escape: () => choose(null),
+    }
+    keys.Backspace = keys.Delete
+    const action = (e.ctrlKey || e.metaKey) && e.key === 'z' ? undo : e.ctrlKey || e.metaKey || e.altKey ? null : keys[e.key]
+    if (!action) return
+    e.preventDefault()
+    void action()
+  }
   const duplicate = () => change(() => copyVersion(song, part, $state.snapshot(version) as Version))
 
   function chooseKey(name: string) {
@@ -90,8 +168,8 @@
       }
       if (what === 'both' && written) {
         // To check the page against the voice: at the pitch, tuning and timing it was sung with.
-        const notes = written.notes.map((n, i) => ({
-          start: written.heard[i].start,
+        const notes = written.notes.map((n) => ({
+          start: timeAt(written.beats, written.tempo, n.tick),
           end: timeAt(written.beats, written.tempo, n.tick + n.length),
           midi: n.pitch + written.tuning / 100,
         }))
@@ -166,6 +244,12 @@
     <p class="warn" role="alert">This take could not be read: {problem}</p>
   {:else if !written || !sheet || !tex}
     <p class="muted">Listening for the tune…</p>
+  {:else if !sheet.notes.length && version.edits.tune}
+    <div class="row">
+      <p class="grow">Every note has been deleted.</p>
+      <button onclick={undo} disabled={!history.length}>Undo</button>
+      <button onclick={() => edit({ tune: undefined })}>Back to what was heard</button>
+    </div>
   {:else if !sheet.notes.length}
     <p class="warn">No tune could be made out in this take. It may be very quiet, or have several notes sounding at once.</p>
   {:else}
@@ -196,26 +280,38 @@
         </div>
         <div>
           <span>Heard at {Math.round(written.tempo)} bpm</span>
-          <button onclick={() => edit({ tempo: written.tempo / 2 })} disabled={written.tempo < 60}>Half</button>
-          <button onclick={() => edit({ tempo: written.tempo * 2 })} disabled={written.tempo > 160}>Double</button>
+          <button onclick={() => changeTempo(0.5)} disabled={written.tempo < 60 || (!!version.edits.tune && !slower)}>Half</button>
+          <button onclick={() => changeTempo(2)} disabled={written.tempo > 160}>Double</button>
         </div>
         <div>
           <span>Bar line</span>
-          <button aria-label="Start a beat earlier in the bar" onclick={() => edit({ barShift: (version.edits.barShift ?? 0) - 1 })}>←</button>
-          <button aria-label="Start a beat later in the bar" onclick={() => edit({ barShift: (version.edits.barShift ?? 0) + 1 })}>→</button>
+          <button aria-label="Start a beat earlier in the bar" onclick={() => moveBarLine(-1)}>←</button>
+          <button aria-label="Start a beat later in the bar" onclick={() => moveBarLine(1)}>→</button>
         </div>
       </div>
     {/if}
     {#if showSheet}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="music" onkeydown={onkey}>
       {#await import('./Sheet.svelte')}
         <p class="muted">Drawing the music…</p>
       {:then { default: Sheet }}
-        <Sheet {tex} {tick} />
+        <Sheet {tex} {tick} chosen={note} onpick={pick} />
       {:catch}
         <p class="warn" role="alert">The music could not be loaded. Check the connection and reload.</p>
       {/await}
+      {#if tune && note && chosen !== null}
+        <NoteTools {tune} at={chosen} name={noteName(note.pitch, sheet.key)} onfix={correct} onpick={choose} onundo={history.length ? undo : undefined} onclose={() => choose(null)} />
+      {:else}
+        <div class="row">
+          <p class="small muted grow">Tap a note to correct it.</p>
+          <button class="quiet" onclick={undo} disabled={!history.length}>Undo</button>
+          {#if version.edits.tune}<button class="quiet" onclick={() => edit({ tune: undefined })}>Back to what was heard</button>{/if}
+        </div>
+      {/if}
+      </div>
       <p class="muted small">
-        {sheet.notes.length} notes.
+        {sheet.notes.length} notes{version.edits.tune ? ', corrected by hand' : ''}.
         {#if Math.abs(written.tuning) < 8}
           Sung in tune with a piano.
         {:else}
@@ -231,6 +327,7 @@
 
 <style>
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0; border-block: 1px solid var(--line); }
   .settings div { display: flex; align-items: center; gap: 6px; }
   .settings span { font-size: 0.875rem; color: var(--muted); margin-right: 2px; }

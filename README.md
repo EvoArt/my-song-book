@@ -38,6 +38,8 @@ Then open http://localhost:5173 in Chrome or Edge.
 
 * Hum or sing "da da da", one note at a time, close to the phone and somewhere quiet.
 * If the rhythm comes out at half or double speed, use *Half* or *Double* under *Edit*.
+* If a note is wrong, tap it in the music. You can change its pitch or timing, split it, join it or delete it. On a
+  computer, the arrow keys, Delete and Ctrl+Z work too.
 * If the bars start in the wrong place, move the bar line, also under *Edit*.
 
 ## Built with
