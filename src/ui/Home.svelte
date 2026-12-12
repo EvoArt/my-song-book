@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Id } from '../core/model'
   import { importSong } from '../platform/songfile'
-  import { attempt, book, clock, refresh, when } from './store.svelte'
+  import { attempt, book, changed, clock, refresh, when } from './store.svelte'
+  import SyncBar from './SyncBar.svelte'
 
   let { onrecord, onfile }: { onrecord: () => void; onfile: (recordingId: Id) => void } = $props()
   let picker: HTMLInputElement
@@ -10,6 +11,7 @@
     for (const f of files ?? []) await importSong(new Uint8Array(await f.arrayBuffer()))
     picker.value = ''
     await refresh()
+    changed()
   })
 </script>
 
@@ -54,6 +56,8 @@
       <p class="muted">Nothing yet. Record an idea and it starts a song.</p>
     {/if}
   </section>
+
+  <SyncBar />
 </main>
 
 <style>

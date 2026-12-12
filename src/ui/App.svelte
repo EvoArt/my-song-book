@@ -7,7 +7,8 @@
   import Home from './Home.svelte'
   import Record from './Record.svelte'
   import SongPage from './SongPage.svelte'
-  import { attempt, book, refresh } from './store.svelte'
+  import { attempt, book, changed, refresh } from './store.svelte'
+  import { holdSync, startSync } from './sync.svelte'
 
   let hash = $state(location.hash)
   /** Set while the microphone is open. `songId` is where the take is expected to go. */
@@ -17,12 +18,18 @@
   const song = $derived(book.songs.find((s) => hash === `#/song/${s.id}`))
 
   onMount(() => {
-    void attempt(refresh)
     void keepStorage()
+    let stopSync = () => {}
+    void attempt(async () => {
+      await refresh()
+      stopSync = startSync()
+    })
+    return () => stopSync()
   })
 
   function record(songId: Id | null) {
     stop()
+    holdSync(true)
     recording = { songId }
   }
 
@@ -30,6 +37,8 @@
     const songId = recording?.songId ?? null
     recording = null
     await attempt(refresh)
+    if (recordingId) changed()
+    holdSync(false)
     if (recordingId) filing = { recordingId, songId }
   }
 </script>

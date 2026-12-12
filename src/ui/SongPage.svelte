@@ -6,7 +6,7 @@
   import { isApp } from '../platform/native'
   import { giveSong } from '../platform/songfile'
   import PartCard from './PartCard.svelte'
-  import { attempt, refresh, save } from './store.svelte'
+  import { attempt, changed, refresh, save } from './store.svelte'
 
   let { song, onrecord }: { song: Song; onrecord: () => void } = $props()
 
@@ -19,6 +19,7 @@
     await deleteSong($state.snapshot(song) as Song)
     location.hash = ''
     await refresh()
+    changed()
   })
 </script>
 

@@ -20,19 +20,28 @@ export function* base64Pieces(bytes: Uint8Array): Generator<string> {
   }
 }
 
-/** Opens Android's share menu on a file. Written in pieces: a long song is too big to cross to Android in one go. */
-export async function shareFile(name: string, bytes: Uint8Array): Promise<void> {
-  const path = `share/${name}`
+/**
+ * Puts a file in the app's cache, in a folder that is emptied first. Returns where, relative to the cache. Written in
+ * pieces: a long recording is too big to cross to Android in one go.
+ */
+export async function toCache(folder: string, name: string, bytes: Uint8Array): Promise<string> {
+  const path = `${folder}/${name}`
   const directory = Directory.Cache
-  await Filesystem.rmdir({ path: 'share', directory, recursive: true }).catch(() => {})
-  await Filesystem.mkdir({ path: 'share', directory, recursive: true })
+  await Filesystem.rmdir({ path: folder, directory, recursive: true }).catch(() => {})
+  await Filesystem.mkdir({ path: folder, directory, recursive: true })
   let first = true
   for (const data of base64Pieces(bytes)) {
     if (first) await Filesystem.writeFile({ path, directory, data })
     else await Filesystem.appendFile({ path, directory, data })
     first = false
   }
-  const { uri } = await Filesystem.getUri({ path, directory })
+  return path
+}
+
+/** Opens Android's share menu on a file. */
+export async function shareFile(name: string, bytes: Uint8Array): Promise<void> {
+  const path = await toCache('share', name, bytes)
+  const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache })
   try {
     await Share.share({ title: name, files: [uri] })
   } catch (e) {

@@ -3,7 +3,8 @@
 A songwriting notebook. Hum a tune and it becomes the start of a song: music notation, guitar tab and a suggested
 key, which you can transpose and play back. Record more parts, or more versions of a part, and keep the best.
 
-Everything runs on your own device. There is no account, and nothing is uploaded.
+Everything runs on your own device. There is no account, and nothing is uploaded. If you want the same songs on your
+phone and laptop, [they can share a folder](docs/sync.md).
 
 **Early days.** Tunes work. Strumming and beats can be recorded and played back, but are not turned into chords or
 drums yet. [plan.md](plan.md) says what is coming.

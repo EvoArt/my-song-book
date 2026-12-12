@@ -235,6 +235,84 @@ try {
   await phone.getByRole('link', { name: 'All songs' }).click()
   await phone.getByText('Loose takes').waitFor()
 
+  step('two devices share a folder')
+  // A real folder of the browser's own stands in for one on the disk, as the system's folder window cannot be worked
+  // from here. The test carries the files between the two, as Syncthing would.
+  const folderStub = () => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('My Song Book', { create: true })
+  }
+  const look = (p) => p.evaluate(async () => {
+    const folder = await window.showDirectoryPicker()
+    const files = {}
+    for await (const f of folder.values()) {
+      const bytes = new Uint8Array(await (await f.getFile()).arrayBuffer())
+      let text = ''
+      for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      files[f.name] = btoa(text)
+    }
+    return files
+  })
+  const carry = async (from, to, which = () => true) => {
+    const [theirs, ours] = [await look(from), await look(to)]
+    const put = Object.entries(theirs).filter(([name, data]) => which(name) && ours[name] !== data)
+    await to.evaluate(async (files) => {
+      const folder = await window.showDirectoryPicker()
+      for (const [name, data] of files) {
+        const out = await (await folder.getFileHandle(name, { create: true })).createWritable()
+        await out.write(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))
+        await out.close()
+      }
+    }, put)
+  }
+  const one = page
+  await one.getByRole('link', { name: 'All songs' }).click()
+  await one.evaluate(folderStub)
+  await one.getByRole('button', { name: 'Choose sync folder' }).click()
+  await one.getByText('In step with the folder “My Song Book”').waitFor()
+  const names = Object.keys(await look(one))
+  assert.ok(names.some((n) => /^Song \(.*\.json$/.test(n)) && names.some((n) => /^Recording .*\.wav$/.test(n)), names.join())
+
+  const other = await laptop.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await other.addInitScript(folderStub)
+  const two = watch(await other.newPage())
+  await two.goto(url)
+  await carry(one, two, (name) => name.endsWith('.json'))
+  await two.getByRole('button', { name: 'Choose sync folder' }).click()
+  await two.getByText('1 recording has not arrived yet').waitFor()
+  await two.getByRole('link', { name: /Ode/ }).click()
+  await two.getByText('it may still be on its way').waitFor()
+  await carry(one, two)
+  await two.getByRole('button', { name: 'Music' }).click({ timeout: 40000 })
+  await two.getByText('16 notes, corrected by hand.').waitFor()
+
+  step('changes made on both while apart are both kept')
+  await two.getByLabel('Song title').fill('Ode to Joy')
+  await two.getByLabel('Song title').blur()
+  await one.getByRole('link', { name: /Ode/ }).click()
+  await one.getByLabel('Down a semitone').click()
+  await one.waitForTimeout(5000)
+  await two.waitForTimeout(1000)
+  await carry(one, two)
+  await carry(two, one)
+  await one.waitForFunction(() => document.querySelector('[aria-label="Song title"]').value === 'Ode to Joy', null, { timeout: 40000 })
+  await two.getByRole('button', { name: 'Edit' }).click()
+  for (const p of [one, two]) await p.getByLabel('Semitones moved').getByText('+1').waitFor({ timeout: 40000 })
+
+  step('a song deleted on one goes from the other')
+  await two.getByRole('button', { name: 'Delete song' }).click()
+  await two.getByText('Nothing yet').waitFor()
+  await fits(two)
+  await two.screenshot({ path: resolve(out, 'phone-sync.png'), fullPage: true })
+  await two.waitForTimeout(5000)
+  await carry(two, one)
+  await one.getByText('Nothing yet').waitFor({ timeout: 40000 })
+  await one.screenshot({ path: resolve(out, 'sync.png') })
+  assert.equal(await one.getByText('Loose takes').count(), 0)
+  await one.reload()
+  await one.getByText('In step with the folder').waitFor()
+  await one.evaluate(folderStub)
+  assert.deepEqual(Object.keys(await look(one)).filter((n) => n.endsWith('.wav')), [])
+
   step('a muted microphone is named as such')
   const silent = resolve(out, 'silence.wav')
   writeFileSync(silent, encodeWav(new Int16Array(48000 * 3), 48000))

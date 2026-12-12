@@ -7,13 +7,41 @@ say. Rewrite it or delete it when you finish, so it never describes an older sta
 
 Check with `gh release list` and `git status` rather than trusting this page.
 
-* 0.3.0 added chord suggestions, 0.2.0 note correction. Both are released from `main`.
+* 0.4.0 adds sync through a shared folder. 0.3.0 added chord suggestions, 0.2.0 note correction.
 
 Nobody has yet reported humming into this app, and the Android app has never been run by us. Ask how it went before
 building on top of the analysis. A take that comes out wrong is worth more than any new feature: ask for it as a song
 file, but do not put it in the repository, which is public.
 
-## What was just finished: chord suggestions
+## What was just finished: sync through a shared folder
+
+The user chose Syncthing over Google Drive. `docs/sync.md` is the guide for them.
+
+| File | Part it plays |
+|---|---|
+| `src/core/ledger.ts` | A song with who changed what. Two can be combined in any order, with the same result |
+| `src/core/sync.ts` | One round: read what arrived, settle every song, then move audio, then write this device's files |
+| `src/platform/folder.ts`, `SyncFolderPlugin.java` | The folder itself, in Chrome or Edge and on Android |
+| `src/platform/memory.ts` | What this device remembers, in a database apart from the songs |
+| `src/ui/sync.svelte.ts` | When: after a change, every 20 seconds while on screen, and on coming back |
+
+Checked with 4000 random histories of three simulated devices with failures, half-written files and Syncthing's way of
+settling conflicts; by breaking the code on purpose in seven ways, all caught; and in `npm run e2e` with two browsers and
+real folders. **Not checked:** Syncthing itself, and anything in `SyncFolderPlugin.java`, which has only been compiled.
+
+Look there first if the phone misbehaves:
+
+* Whether Syncthing notices files the app writes. If not at once, it does at its next full scan, an hour by default.
+* Whether names come out right. Android may add an ending or a number to a file it creates.
+* How long listing a folder of a few hundred files takes, every 20 seconds, on the Redmi.
+
+Known and left alone:
+
+* If a song is deleted on the only device that has its audio, while another that has only the song so far goes on with
+  it, the song comes back without sound. The screen says the recording has not arrived.
+* Ledgers of deleted songs stay in the folder for good. They are small.
+
+## Before that: chord suggestions
 
 | File | Part it plays |
 |---|---|
@@ -73,7 +101,7 @@ of the app's own making: also test wide six-string ones, because those are what 
 
 1. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top.
 2. Whether the suggested chords sound right, and which do not.
-3. Sync: is Google Drive acceptable? It needs a free Google Cloud project, which only they can create.
+3. Whether sync works on the real phone with Syncthing.
 
 ## Small traps
 

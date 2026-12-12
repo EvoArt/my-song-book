@@ -44,6 +44,9 @@ conflict-free syncing.
 **Everything runs on the device.** No server and no account needed to use it. Recordings leave the device only
 when the user exports or syncs them.
 
+**Sync is a folder, not a service.** Google Drive was the other choice. It needs a Google Cloud project, and in a browser
+a click every hour or so. A folder needs neither, and works with whatever carries it.
+
 ## The model
 
 ```
@@ -93,7 +96,8 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 - [x] Correct notes on the page: pitch, start, length, split, join, add, delete, undo. Saved with the version, so
       re-analysis keeps them (built 2026-12-12, not yet tried by a person)
 - [ ] Record along: count-in, click or an existing part in headphones, with latency calibration
-- [ ] Sync between phone and laptop. Needs a choice from the user (see below)
+- [x] Sync between phone and laptop, through a folder that Syncthing carries (built 2026-12-12, not yet tried on a real
+      phone or with Syncthing itself). See `docs/sync.md`
 
 ### M3: timing and tuning of the audio itself
 
@@ -112,12 +116,6 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 - [ ] Generated patterns that follow the song's tempo and accents
 - [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb. Export WAV, MP3, MIDI, MusicXML
 - [ ] Sections (verse, chorus) and arrangement
-
-## Open questions for the user
-
-1. **Sync.** It should cost nothing and not need a paid account. Recommended: the user's own Google Drive, whose free
-   15 GB is about 40 hours of recordings as stored now, and more once they are compressed. An Android phone already
-   has the account. It needs a Google Cloud project (free) for the sign-in. Song files cover it until then.
 
 ## Risks
 

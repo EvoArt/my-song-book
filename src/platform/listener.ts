@@ -40,7 +40,7 @@ async function run(id: Id): Promise<Listening> {
   const cached = await cachedListening(id)
   if (cached) return cached
   const recording = await loadRecording(id)
-  if (!recording) throw new Error('The recording is missing')
+  if (!recording) throw new Error('its recording is not on this device. If it was made on another one, it may still be on its way')
   const listening = await new Promise<Listening>((resolve, reject) => {
     waiting.set(id, { resolve, reject })
     getWorker().postMessage({ id, pcm: recording.pcm, sampleRate: recording.sampleRate }, [recording.pcm.buffer])

@@ -5,7 +5,7 @@
   import { deleteRecordings, loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop } from '../platform/player'
-  import { attempt, book, refresh, save, when } from './store.svelte'
+  import { attempt, book, changed, refresh, save, when } from './store.svelte'
 
   let { recordingId, songId, onclose }: { recordingId: Id; songId: Id | null; onclose: () => void } = $props()
 
@@ -55,6 +55,7 @@
     if (!confirm('Delete this recording for good?')) return
     await deleteRecordings([recordingId])
     await refresh()
+    changed()
     onclose()
   })
 </script>

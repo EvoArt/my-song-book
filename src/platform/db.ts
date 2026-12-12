@@ -51,6 +51,15 @@ export async function loadRecording(id: Id): Promise<Recording | null> {
   return info && pcm ? { ...info, pcm } : null
 }
 
+export async function allRecordings(): Promise<RecordingInfo[]> {
+  return (await db()).getAll('recordings')
+}
+
+/** The song only. Its recordings are left, and are loose unless another song has them. */
+export async function removeSong(id: Id): Promise<void> {
+  await (await db()).delete('songs', id)
+}
+
 /** Recordings that belong to no song: not filed yet, or left behind when a version was removed. */
 export async function looseRecordings(songs: Song[]): Promise<RecordingInfo[]> {
   const used = recordingsUsed(songs)

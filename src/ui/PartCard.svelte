@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
   import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Tune, type Version, type WrittenChord } from '../core/model'
@@ -14,7 +15,7 @@
   import { play, stop, type Layer } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
-  import { attempt, save } from './store.svelte'
+  import { attempt, book, save } from './store.svelte'
 
   let { song, part }: { song: Song; part: Part } = $props()
 
@@ -24,6 +25,7 @@
   const recordingId = $derived(version.recordingId)
   const versionId = $derived(version.id)
   let listening = $state.raw<Listening | null>(null)
+  let tries = $state(0)
   let problem = $state('')
   /** A phone starts with just the playback; the music and the corrections are there when asked for. */
   const roomy = matchMedia('(min-width: 800px)').matches
@@ -49,6 +51,7 @@
   $effect(() => {
     if (part.kind !== 'tune') return
     const id = recordingId
+    void tries
     let stale = false
     listening = null
     problem = ''
@@ -63,6 +66,14 @@
     return () => {
       stale = true
     }
+  })
+
+  // If a take could not be read because it was still on its way from another device, it may be here now.
+  $effect(() => {
+    void book.arrivals
+    untrack(() => {
+      if (problem) tries++
+    })
   })
 
   const written = $derived(listening && write(listening, song.beatsPerBar, version.edits))
@@ -189,7 +200,7 @@
 
       if (what !== 'tune') {
         const r = await loadRecording(recordingId)
-        if (!r) throw new Error('The recording is missing.')
+        if (!r) throw new Error('This recording is not on this device. If it was made on another one, it may still be on its way.')
         layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1 })
         if (written?.notes.length) place = (s) => tickAt(written.beats, written.tempo, s)
       }

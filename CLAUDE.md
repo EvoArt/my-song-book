@@ -36,6 +36,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/model.ts` | Song, Part, Version, Recording |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
+| `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
 | `src/ui/` | Svelte components |
@@ -92,8 +93,18 @@ so without it old songs keep their old notes.
 **`listen` is slow and `write` is quick.** `listen` depends only on the audio and is cached. Every setting on a
 version goes through `write`, which is cheap enough to run on each click. Keep it that way round.
 
-**Android differences live in `native.ts`.** In the app a file goes to the share menu instead of a download, and
-leaving the app ends and saves the take, because Android silences an app that is off screen.
+**A device only writes sync files with its own name on them.** Something else carries the folder between devices, and
+files come late, in any order and half written. So two devices never write one file, a missing file means nothing, and
+things are deleted only because a ledger says so. `ledger.ts` explains how changes made apart are put together. If you
+change either file, run `npm test` with `SEEDS=4000`. Random histories found a lost take that no hand-written test had.
+
+**Songs on display are the ones to sync.** `swapSong` in `store.svelte.ts` checks and replaces the copy on screen in one
+go, because the next edit saves that copy whole. Writing a synced song only to the database would lose it.
+
+**Call `changed()` after anything the user does that is worth syncing.** `save` does it already.
+
+**Android differences live in `native.ts`,** apart from the sync folder (`folder.ts`, `SyncFolderPlugin.java`). In the app a
+file goes to the share menu instead of a download, and leaving the app ends and saves the take, because Android silences an app that is off screen.
 
 ## Releasing
 
