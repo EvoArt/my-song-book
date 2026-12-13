@@ -2,7 +2,7 @@
   import { untrack } from 'svelte'
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
-  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Part, type Song, type Tune, type Version, type WrittenChord } from '../core/model'
+  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { accompany } from '../core/music/chords'
   import * as fix from '../core/music/correct'
   import { placeChords, transposeChords } from '../core/music/harmony'
@@ -15,13 +15,14 @@
   import { play, stop, type Layer } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
-  import { attempt, book, save } from './store.svelte'
+  import { attempt, book, save, title } from './store.svelte'
 
-  let { song, part }: { song: Song; part: Part } = $props()
+  /** `linked`: the name is shown, and leads to the scrap's own page. */
+  let { scrap, linked = false }: { scrap: Scrap; linked?: boolean } = $props()
 
   type Source = 'take' | 'tune' | 'both' | 'chords'
 
-  const version = $derived(activeVersion(part))
+  const version = $derived(activeVersion(scrap))
   const recordingId = $derived(version.recordingId)
   const versionId = $derived(version.id)
   let listening = $state.raw<Listening | null>(null)
@@ -49,7 +50,7 @@
   })
 
   $effect(() => {
-    if (part.kind !== 'tune') return
+    if (scrap.kind !== 'tune') return
     const id = recordingId
     void tries
     let stale = false
@@ -76,32 +77,35 @@
     })
   })
 
-  const written = $derived(listening && write(listening, song.beatsPerBar, version.edits))
+  // Each version has its own, as two takes of one idea may be in different keys.
+  const transpose = $derived(version.edits.transpose ?? 0)
+  const beatsPerBar = $derived(version.edits.beatsPerBar ?? 4)
+  const written = $derived(listening && write(listening, version.edits))
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
   const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
   /** The chords the user chose, as sung. */
   const chords = $derived(written && version.edits.chords ? placeChords(version.edits.chords, written) : [])
   const sheet = $derived(
-    written && sheetFor(song, trying ? { ...version.edits, chords: chart(trying.chords, written) } : version.edits, written),
+    written && sheetFor(trying ? { ...version.edits, chords: chart(trying.chords, written) } : version.edits, written),
   )
-  const tempo = $derived(song.tempo ?? written?.tempo ?? 100)
+  const tempo = $derived(written?.tempo ?? 100)
   const tex = $derived(
-    sheet && toAlphaTex(sheet.notes, { title: song.title, key: sheet.key, tempo, beatsPerBar: song.beatsPerBar, chords: sheet.chords }),
+    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo, beatsPerBar, chords: sheet.chords }),
   )
   /** The likeliest few, always including the one in use. */
   const keys = $derived.by(() => {
     if (!written || !sheet) return []
-    const list = written.keys.slice(0, 5).map((k) => transposeKey(k.key, song.transpose))
+    const list = written.keys.slice(0, 5).map((k) => transposeKey(k.key, transpose))
     return list.some((k) => keyName(k) === keyName(sheet.key)) ? list : [sheet.key, ...list]
   })
-  const octaves = $derived(sheet ? (sheet.moved - song.transpose) / 12 : 0)
+  const octaves = $derived(sheet ? (sheet.moved - transpose) / 12 : 0)
 
   const change = (work: () => void) =>
     attempt(async () => {
       stop()
       trying = null
       work()
-      await save(song)
+      await save(scrap)
     })
   const edit = (edits: Partial<Edits>) =>
     change(() => {
@@ -158,7 +162,7 @@
     else void edit({ tempo: written.tempo * by })
   }
   function moveBarLine(by: number) {
-    if (version.edits.tune) void reread(fix.shiftBar(version.edits.tune, by, song.beatsPerBar))
+    if (version.edits.tune) void reread(fix.shiftBar(version.edits.tune, by, beatsPerBar))
     else void edit({ barShift: (version.edits.barShift ?? 0) + by })
   }
 
@@ -180,12 +184,12 @@
     e.preventDefault()
     void action()
   }
-  const duplicate = () => change(() => copyVersion(song, part, $state.snapshot(version) as Version))
+  const duplicate = () => change(() => copyVersion(scrap, $state.snapshot(version) as Version))
 
   function chooseKey(name: string) {
     const key = keys.find((k) => keyName(k) === name)
     // Stored as sung, so that transposing afterwards still starts from the right place.
-    if (key) void change(() => (song.key = transposeKey(key, -song.transpose)))
+    if (key) void edit({ key: transposeKey(key, -transpose) })
   }
 
   const endOf = (notes: Tune['notes']) => Math.max(0, ...notes.map((n) => n.tick + n.length))
@@ -215,8 +219,8 @@
       }
       if (what === 'chords' && written && sheet) {
         // Under the voice: at the pitch, tuning and timing it was sung with.
-        const sung = transposeChords(sheet.chords, -song.transpose)
-        const under = accompany(sung, endOf(written.notes), song.beatsPerBar, (t) => timeAt(written.beats, written.tempo, t))
+        const sung = transposeChords(sheet.chords, -transpose)
+        const under = accompany(sung, endOf(written.notes), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t))
           .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
       }
@@ -229,7 +233,7 @@
           midi: n.pitch,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100 })
-        const under = accompany(sheet.chords, endOf(sheet.notes), song.beatsPerBar, (t) => seconds(t - first))
+        const under = accompany(sheet.chords, endOf(sheet.notes), beatsPerBar, (t) => seconds(t - first))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
         place = (s) => first + (s * tempo * PPQ) / 60
       }
@@ -249,22 +253,28 @@
     })
 </script>
 
-<section class="card" aria-label={part.name}>
+<section class="card" aria-label={title(scrap)}>
   <div class="row">
-    <h2 class="grow">{part.name}</h2>
+    {#if linked}
+      <h2 class="grow"><a href="#/scrap/{scrap.id}">{title(scrap)}</a></h2>
+    {:else}
+      <span class="grow small muted">Version</span>
+    {/if}
     <select
-      aria-label="Version of {part.name}"
+      aria-label="Version of {title(scrap)}"
       value={version.id}
       onchange={(e) => {
         const id = e.currentTarget.value
-        void change(() => (part.activeVersionId = id))
+        void change(() => (scrap.activeVersionId = id))
       }}
     >
-      {#each part.versions as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
+      {#each scrap.versions as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
     </select>
     {#if editing}
       <button onclick={duplicate} title="Another version of the same recording, to change separately">Duplicate</button>
-      <button class="quiet" onclick={() => change(() => removeVersion(song, part, version.id))} title="Its recording goes to Loose takes">Remove</button>
+      {#if scrap.versions.length > 1}
+        <button class="quiet" onclick={() => change(() => removeVersion(scrap, version.id))} title="Its recording stays among your ideas">Remove</button>
+      {/if}
     {/if}
   </div>
 
@@ -290,9 +300,9 @@
     <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
   </div>
 
-  {#if part.kind !== 'tune'}
+  {#if scrap.kind !== 'tune'}
     <p class="muted small">
-      {part.kind === 'chords' ? 'Chords are not written out yet.' : 'Beats are not turned into drums yet.'}
+      {scrap.kind === 'chords' ? 'Chords are not written out yet.' : 'Beats are not turned into drums yet.'}
       The recording is kept and can be played.
     </p>
   {:else if problem}
@@ -318,9 +328,9 @@
         </div>
         <div>
           <span>Transpose</span>
-          <button aria-label="Down a semitone" onclick={() => change(() => (song.transpose -= 1))}>−</button>
-          <output aria-label="Semitones moved">{song.transpose > 0 ? '+' : ''}{song.transpose}</output>
-          <button aria-label="Up a semitone" onclick={() => change(() => (song.transpose += 1))}>+</button>
+          <button aria-label="Down a semitone" onclick={() => edit({ transpose: transpose - 1 || undefined })}>−</button>
+          <output aria-label="Semitones moved">{transpose > 0 ? '+' : ''}{transpose}</output>
+          <button aria-label="Up a semitone" onclick={() => edit({ transpose: transpose + 1 || undefined })}>+</button>
         </div>
         <div>
           <span>Octave</span>
@@ -330,7 +340,7 @@
         <div>
           <span>Beats in a bar</span>
           {#each [3, 4] as n (n)}
-            <button aria-pressed={song.beatsPerBar === n} onclick={() => change(() => (song.beatsPerBar = n))}>{n}</button>
+            <button aria-pressed={beatsPerBar === n} onclick={() => edit({ beatsPerBar: n === 4 ? undefined : n })}>{n}</button>
           {/each}
         </div>
         <div>
@@ -379,7 +389,7 @@
     {/if}
     {#if editing && showChords && tune}
       <ChordPanel
-        {tune} songKey={song.key ?? written.keys[0].key} transpose={song.transpose} beatsPerBar={song.beatsPerBar}
+        {tune} songKey={version.edits.key ?? written.keys[0].key} {transpose} {beatsPerBar}
         chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords}
       />
     {/if}
@@ -388,7 +398,8 @@
 
 <style>
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  h2 { min-width: max-content; }
+  h2 { min-width: min(8rem, 100%); overflow-wrap: anywhere; }
+  h2 a { color: inherit; }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0; border-block: 1px solid var(--line); }
   .settings div { display: flex; align-items: center; gap: 6px; }

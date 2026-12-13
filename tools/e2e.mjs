@@ -3,9 +3,12 @@
  * Builds first, so it is the real build that is tested. Screenshots go to `.e2e/`.
  */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { execSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { unzipSync } from 'fflate'
 import { chromium } from 'playwright-core'
 import { build, createServer, preview } from 'vite'
 
@@ -47,6 +50,8 @@ async function fits(page) {
   assert.ok(over <= 0, `the page is ${over}px too wide`)
 }
 
+const fixture = resolve(root, 'test/fixtures/ode-0.4.0.songbook.zip')
+
 async function record(page, seconds) {
   await page.getByRole('button', { name: 'Record', exact: true }).click()
   await page.getByText('Tap to stop').waitFor()
@@ -68,9 +73,12 @@ try {
 
   step('hum a tune and start a song with it')
   await record(page, humSeconds)
+  assert.equal(await page.getByLabel('Put it').inputValue(), '', 'with my ideas comes first')
+  await page.getByLabel('Put it').selectOption({ label: 'In a new song' })
+  await page.getByLabel('Song title').fill('Ode')
+  await page.getByLabel('Name').fill('Tune')
   await page.screenshot({ path: resolve(out, 'filing.png') })
-  await page.getByLabel('Title').fill('Ode')
-  await page.getByRole('button', { name: 'Start the song' }).click()
+  await page.getByRole('button', { name: 'Keep it' }).click()
   await page.locator('.paper svg').first().waitFor({ timeout: 20000 })
   await page.getByText('15 notes.').waitFor()
   assert.equal(await page.getByLabel('Key', { exact: true }).inputValue(), 'D major')
@@ -185,9 +193,8 @@ try {
   await phoneContext.setOffline(true)
   await phone.reload()
   await phone.locator('input[type=file]').setInputFiles(file)
-  await phone.getByRole('link', { name: /Ode/ }).waitFor()
-  await phone.screenshot({ path: resolve(out, 'phone-home.png') })
-  await phone.getByRole('link', { name: /Ode/ }).click()
+  await phone.getByRole('link', { name: /^Ode/ }).waitFor()
+  await phone.getByRole('link', { name: /^Ode/ }).click()
   await phone.getByRole('button', { name: 'Music' }).click()
   await phone.locator('.paper svg').first().waitFor({ timeout: 20000 })
   await phone.waitForTimeout(500)
@@ -225,15 +232,47 @@ try {
   await phone.setViewportSize({ width: 360, height: 740 })
   await record(phone, 2)
   await phone.getByRole('button', { name: 'Strumming' }).click()
+  assert.equal(await phone.getByLabel('Put it').locator('option:checked').textContent(), 'In Ode')
+  await phone.getByLabel('Name').fill('Strum')
   await phone.screenshot({ path: resolve(out, 'phone-filing.png') })
-  await phone.getByRole('button', { name: 'Add to song' }).click()
+  await phone.getByRole('button', { name: 'Keep it' }).click()
   await phone.getByText('Chords are not written out yet').waitFor()
 
-  step('a removed version leaves its recording in loose takes')
-  await phone.getByRole('region', { name: 'Strumming' }).getByRole('button', { name: 'Edit' }).click()
-  await phone.getByRole('region', { name: 'Strumming' }).getByRole('button', { name: 'Remove' }).click()
-  await phone.getByRole('link', { name: 'All songs' }).click()
-  await phone.getByText('Loose takes').waitFor()
+  step('move a scrap out among the ideas, tag it, find it and play it from the list')
+  await phone.getByRole('link', { name: 'Strum', exact: true }).click()
+  await phone.getByLabel('Where it is').selectOption({ label: 'With my ideas' })
+  await phone.getByLabel('New tag').fill('Riff')
+  await phone.getByRole('button', { name: 'Add', exact: true }).click()
+  await phone.getByRole('button', { name: 'Take off the tag riff' }).waitFor()
+  await phone.getByLabel('A few words').fill('might go under the chorus')
+  await phone.getByLabel('A few words').blur()
+  await fits(phone)
+  await phone.screenshot({ path: resolve(out, 'phone-scrap.png'), fullPage: true })
+  await phone.getByRole('link', { name: 'All ideas' }).click()
+  await phone.getByRole('button', { name: 'riff', exact: true }).click()
+  const rows = phone.getByRole('listitem').filter({ has: phone.getByRole('button', { name: /^(Play|Stop) / }) })
+  assert.equal(await rows.count(), 1)
+  await phone.getByRole('button', { name: 'Play Strum' }).click()
+  await phone.getByRole('button', { name: 'Stop Strum' }).click()
+  await phone.getByRole('button', { name: 'Play Strum' }).waitFor()
+  await phone.getByRole('button', { name: 'riff', exact: true }).click()
+  await phone.getByLabel('Find an idea').fill('chorus')
+  assert.equal(await rows.count(), 1)
+  await phone.getByLabel('Find an idea').fill('ode')
+  assert.deepEqual(await rows.locator('a').evaluateAll((all) => all.map((a) => a.textContent.trim().split(/\s/)[0])), ['Tune'])
+  await phone.getByLabel('Find an idea').fill('')
+  await fits(phone)
+
+  step('a take filed later is listed among the ideas, and can be glued into a song')
+  await record(phone, 1)
+  await phone.getByRole('button', { name: 'Later' }).click()
+  await phone.getByText('Not filed yet').waitFor()
+  await phone.screenshot({ path: resolve(out, 'phone-home.png'), fullPage: true })
+  await phone.getByRole('link', { name: /^Ode/ }).click()
+  await phone.getByLabel('Glue in an idea').selectOption({ label: 'Strum' })
+  await phone.getByRole('region', { name: 'Strum' }).waitFor()
+  await phone.getByRole('link', { name: 'All ideas' }).click()
+  await phone.getByText('Ode · Strumming').waitFor()
 
   step('two devices share a folder')
   // A real folder of the browser's own stands in for one on the disk, as the system's folder window cannot be worked
@@ -265,12 +304,12 @@ try {
     }, put)
   }
   const one = page
-  await one.getByRole('link', { name: 'All songs' }).click()
+  await one.getByRole('link', { name: 'All ideas' }).click()
   await one.evaluate(folderStub)
   await one.getByRole('button', { name: 'Choose sync folder' }).click()
   await one.getByText('In step with the folder “My Song Book”').waitFor()
   const names = Object.keys(await look(one))
-  assert.ok(names.some((n) => /^Song \(.*\.json$/.test(n)) && names.some((n) => /^Recording .*\.wav$/.test(n)), names.join())
+  assert.ok(['Song', 'Scrap'].every((kind) => names.some((n) => n.startsWith(`${kind} (`) && n.endsWith('.json'))) && names.some((n) => /^Recording .*\.wav$/.test(n)), names.join())
 
   const other = await laptop.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
   await other.addInitScript(folderStub)
@@ -279,7 +318,7 @@ try {
   await carry(one, two, (name) => name.endsWith('.json'))
   await two.getByRole('button', { name: 'Choose sync folder' }).click()
   await two.getByText('1 recording has not arrived yet').waitFor()
-  await two.getByRole('link', { name: /Ode/ }).click()
+  await two.getByRole('link', { name: /^Ode/ }).click()
   await two.getByText('it may still be on its way').waitFor()
   await carry(one, two)
   await two.getByRole('button', { name: 'Music' }).click({ timeout: 40000 })
@@ -288,7 +327,7 @@ try {
   step('changes made on both while apart are both kept')
   await two.getByLabel('Song title').fill('Ode to Joy')
   await two.getByLabel('Song title').blur()
-  await one.getByRole('link', { name: /Ode/ }).click()
+  await one.getByRole('link', { name: /^Ode/ }).click()
   await one.getByLabel('Down a semitone').click()
   await one.waitForTimeout(5000)
   await two.waitForTimeout(1000)
@@ -298,20 +337,32 @@ try {
   await two.getByRole('button', { name: 'Edit' }).click()
   for (const p of [one, two]) await p.getByLabel('Semitones moved').getByText('+1').waitFor({ timeout: 40000 })
 
-  step('a song deleted on one goes from the other')
+  step('a song deleted on one goes from the other, and its scraps stay among the ideas')
   await two.getByRole('button', { name: 'Delete song' }).click()
-  await two.getByText('Nothing yet').waitFor()
+  await two.getByText('No songs yet').waitFor()
+  await two.getByText('Idea · Tune').waitFor()
   await fits(two)
   await two.screenshot({ path: resolve(out, 'phone-sync.png'), fullPage: true })
   await two.waitForTimeout(5000)
   await carry(two, one)
-  await one.getByText('Nothing yet').waitFor({ timeout: 40000 })
-  await one.screenshot({ path: resolve(out, 'sync.png') })
-  assert.equal(await one.getByText('Loose takes').count(), 0)
+  await one.getByText('No songs yet').waitFor({ timeout: 40000 })
+  await one.getByText('Idea · Tune').waitFor({ timeout: 40000 })
+  await one.screenshot({ path: resolve(out, 'sync.png'), fullPage: true })
   await one.reload()
   await one.getByText('In step with the folder').waitFor()
   await one.evaluate(folderStub)
-  assert.deepEqual(Object.keys(await look(one)).filter((n) => n.endsWith('.wav')), [])
+  assert.equal(Object.keys(await look(one)).filter((n) => n.endsWith('.wav')).length, 1)
+
+  step('a song file saved by 0.4.0 opens as it was')
+  const fresh = await laptop.newContext({ viewport: { width: 1280, height: 900 } })
+  const reader = watch(await fresh.newPage())
+  await reader.goto(url)
+  await reader.locator('input[type=file]').setInputFiles(fixture)
+  await reader.getByRole('link', { name: /^Ode/ }).click()
+  await reader.getByText('16 notes, corrected by hand.').waitFor({ timeout: 20000 })
+  assert.equal(await reader.getByLabel('Key', { exact: true }).inputValue(), 'E major')
+  assert.deepEqual(await reader.getByLabel('Version of Tune').locator('option').allTextContents(), ['Take 1', 'Take 1 (edit)'])
+  await fresh.close()
 
   step('a muted microphone is named as such')
   const silent = resolve(out, 'silence.wav')
@@ -325,6 +376,63 @@ try {
   await quiet.waitForTimeout(800)
   await quiet.getByRole('button', { name: 'Stop recording' }).click()
   await quiet.getByText('pure silence').waitFor()
+
+  step('a database made by the real 0.4.0 opens after the update')
+  // 0.4.0 built from its tag, served where this version will be, so that both use the same browser storage.
+  const released = mkdtempSync(join(tmpdir(), 'song-book-0.4.0-'))
+  try {
+    const files = unzipSync(execSync('git archive --format=zip v0.4.0', { cwd: root, maxBuffer: 1 << 30 }))
+    for (const [name, bytes] of Object.entries(files)) {
+      if (name.endsWith('/')) continue
+      mkdirSync(dirname(join(released, name)), { recursive: true })
+      writeFileSync(join(released, name), bytes)
+    }
+    symlinkSync(resolve(root, 'node_modules'), join(released, 'node_modules'), 'junction')
+    await build({ root: released, logLevel: 'error' })
+    const profile = join(released, 'profile')
+    const at = 'http://localhost:4180/'
+    const serve = (dir) => preview({ root: dir, logLevel: 'error', preview: { port: 4180, strictPort: true } })
+    const open = () => chromium.launchPersistentContext(profile, {
+      channel: 'msedge', serviceWorkers: 'block', viewport: { width: 1280, height: 900 },
+      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`],
+    })
+    let oldServer = await serve(released)
+    let ctx = await open()
+    let p = watch(ctx.pages()[0] ?? (await ctx.newPage()))
+    await p.goto(at)
+    await p.getByText('Nothing yet').waitFor()
+    await record(p, humSeconds)
+    await p.getByLabel('Title').fill('Made by 0.4.0')
+    await p.getByRole('button', { name: 'Start the song' }).click()
+    await p.getByText('15 notes.').waitFor({ timeout: 20000 })
+    await p.getByLabel('Up a semitone').click()
+    await p.waitForFunction(() => document.querySelector('[aria-label="Key"]')?.value === 'E♭ major')
+    await p.waitForTimeout(1000)
+    await ctx.close()
+    await oldServer.close()
+
+    oldServer = await serve(root)
+    ctx = await open()
+    p = watch(ctx.pages()[0] ?? (await ctx.newPage()))
+    await p.goto(at)
+    await p.getByRole('link', { name: /^Made by 0\.4\.0/ }).click()
+    await p.getByText('15 notes.').waitFor({ timeout: 20000 })
+    assert.equal(await p.getByLabel('Key', { exact: true }).inputValue(), 'E♭ major')
+    await p.screenshot({ path: resolve(out, 'updated.png'), fullPage: true })
+    await ctx.close()
+    await oldServer.close()
+  } finally {
+    // The link to node_modules first, on its own, so that deleting the rest cannot reach through it.
+    let unlinked = false
+    try {
+      unlinkSync(join(released, 'node_modules'))
+      unlinked = true
+    } catch (e) {
+      unlinked = e.code === 'ENOENT'
+    }
+    if (unlinked) rmSync(released, { recursive: true, force: true })
+    else console.warn(`Left ${released} behind`)
+  }
 
   assert.deepEqual(problems, [])
   console.log('All good. Screenshots are in .e2e/')

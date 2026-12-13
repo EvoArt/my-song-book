@@ -1,6 +1,6 @@
 import * as alphaTab from '@coderline/alphatab'
 import { describe, expect, test } from 'vitest'
-import { newSong, PPQ, SIXTEENTH, type BeatMark, type Key, type Quality, type Tune, type WrittenChord, type WrittenNote } from '../src/core/model'
+import { PPQ, SIXTEENTH, type BeatMark, type Key, type Quality, type Tune, type WrittenChord, type WrittenNote } from '../src/core/model'
 import { accompany, chartLines, chordName, TONES, voicing } from '../src/core/music/chords'
 import { scaleTempo, shiftBar } from '../src/core/music/correct'
 import { alternatives, placeChords, suggestChords, transposeChords } from '../src/core/music/harmony'
@@ -121,9 +121,8 @@ describe('a chart on the page', () => {
     expect(ticks(shiftBar(tune, 1, 4))).toEqual([1, 5])
   })
 
-  test('is transposed with the song', () => {
-    const song = { ...newSong('x'), transpose: 2, key: C }
-    const sheet = sheetFor(song, { chords: chart }, { ...tune, heard: [], tuning: 0, keys: [{ key: C, score: 1 }] })
+  test('is transposed with the tune', () => {
+    const sheet = sheetFor({ chords: chart, transpose: 2, key: C }, { ...tune, heard: [], tuning: 0, keys: [{ key: C, score: 1 }] })
     expect(sheet.chords.map((c) => chordName(c, sheet.key))).toEqual(['D', 'A7'])
   })
 

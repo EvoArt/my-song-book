@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto'
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { mergeSongs } from '../src/core/merge'
-import { addPart, addTake, newSong, removeVersion, type Recording } from '../src/core/model'
-import { deleteSong, loadRecording, loadSongs, looseRecordings, saveRecording, saveSong } from '../src/platform/db'
+import { mergeScraps } from '../src/core/merge'
+import { addTake, newScrap, newSong, removeVersion, type Recording } from '../src/core/model'
+import { deleteScrap, loadRecording, loadScraps, looseRecordings, saveRecording, saveScrap } from '../src/platform/db'
 import { base64Pieces } from '../src/platform/native'
 import { faultOf } from '../src/platform/recorder'
 import { importSong, packSong, unpackSong } from '../src/platform/songfile'
@@ -14,51 +15,65 @@ const recording = (id: string): Recording => ({
 test('a take is loose until filed, and loose again when its version is removed', async () => {
   await saveRecording(recording('r1'))
   expect((await looseRecordings([])).map((r) => r.id)).toEqual(['r1'])
-  const song = newSong('x')
-  const part = addPart(song, 'tune', 'r1')
-  expect(await looseRecordings([song])).toEqual([])
-  removeVersion(song, part, part.versions[0].id)
-  expect((await looseRecordings([song])).length).toBe(1)
+  const scrap = newScrap('tune', 'r0', null)
+  addTake(scrap, 'r1')
+  expect(await looseRecordings([scrap])).toEqual([])
+  removeVersion(scrap, scrap.versions[1].id)
+  expect((await looseRecordings([scrap])).length).toBe(1)
 })
 
-test('deleting a song keeps audio another song uses', async () => {
+test('deleting a scrap keeps audio another scrap uses', async () => {
   await saveRecording(recording('shared'))
   await saveRecording(recording('own'))
-  const [a, b] = [newSong('a'), newSong('b')]
-  addPart(a, 'tune', 'shared')
-  addPart(a, 'tune', 'own')
-  addPart(b, 'tune', 'shared')
-  await saveSong(a)
-  await saveSong(b)
-  await deleteSong(a)
+  const [a, b] = [newScrap('tune', 'shared', null, 'a'), newScrap('tune', 'shared', null, 'b')]
+  addTake(a, 'own')
+  await saveScrap(a)
+  await saveScrap(b)
+  await deleteScrap(a)
   expect(await loadRecording('own')).toBeNull()
   expect((await loadRecording('shared'))?.pcm).toEqual(recording('shared').pcm)
-  expect((await loadSongs()).map((s) => s.title)).toEqual(['b'])
+  expect((await loadScraps()).map((s) => s.name)).toEqual(['b'])
+})
+
+test('a loose scrap is stored without the mark', async () => {
+  await saveScrap({ ...newScrap('tune', 'x', null, 'was loose'), loose: true })
+  expect((await loadScraps()).find((s) => s.name === 'was loose')).not.toHaveProperty('loose')
 })
 
 test('a song file carries everything to another device', async () => {
   await saveRecording(recording('r2'))
   const song = newSong('Été / “one”')
-  addPart(song, 'chords', 'r2')
-  const { song: back, recordings } = unpackSong(await packSong(song))
+  const scrap = newScrap('chords', 'r2', song.id)
+  const { song: back, scraps, recordings } = unpackSong(await packSong(song, [scrap]))
   expect(back).toEqual(song)
+  expect(scraps).toEqual([scrap])
   expect(recordings).toEqual([recording('r2')])
-  await importSong(await packSong(song))
-  expect((await loadSongs()).some((s) => s.id === song.id)).toBe(true)
+  await importSong(await packSong(song, [scrap]))
+  expect((await loadScraps()).some((s) => s.id === scrap.id)).toBe(true)
   expect(() => unpackSong(new Uint8Array(50))).toThrow('not a song file')
 })
 
+test('a song file saved by 0.4.0 opens, with what its song said on each version', () => {
+  const { song, scraps, recordings } = unpackSong(readFileSync(new URL('./fixtures/ode-0.4.0.songbook.zip', import.meta.url)))
+  expect(song).toMatchObject({ title: 'Ode', schema: 2 })
+  expect(song).not.toHaveProperty('parts')
+  expect(scraps.map((s) => [s.name, s.songId, s.versions.map((v) => v.name)])).toEqual([['Tune', song.id, ['Take 1', 'Take 1 (edit)']]])
+  expect(scraps[0].versions.map((v) => v.edits.transpose)).toEqual([2, 2])
+  expect(scraps[0].versions[0].edits.tune?.notes.length).toBe(16)
+  expect(scraps[0].versions[0].edits.chords?.chords.length).toBeGreaterThan(2)
+  expect(recordings.map((r) => r.id)).toEqual(scraps[0].versions.map((v) => v.recordingId).slice(0, 1))
+})
+
 test('merging keeps takes from both sides and the newer settings', () => {
-  const laptop = newSong('old name')
-  const part = addPart(laptop, 'tune', 'r1')
+  const laptop = newScrap('tune', 'r1', null, 'old name', 1)
   const phone = structuredClone(laptop)
-  addTake(phone, phone.parts[0], 'r-phone', 2_000_000_000_000)
-  addTake(laptop, part, 'r-laptop', 2_000_000_000_001)
-  laptop.title = 'new name'
-  for (const merged of [mergeSongs(laptop, phone), mergeSongs(phone, laptop)]) {
-    expect(merged.title).toBe('new name')
-    expect(merged.parts[0].versions.map((v) => v.recordingId).sort()).toEqual(['r-laptop', 'r-phone', 'r1'])
-    expect(merged.parts[0].activeVersionId).toBe(laptop.parts[0].activeVersionId)
+  addTake(phone, 'r-phone', 2_000_000_000_000)
+  addTake(laptop, 'r-laptop', 2_000_000_000_001)
+  laptop.name = 'new name'
+  for (const merged of [mergeScraps(laptop, phone), mergeScraps(phone, laptop)]) {
+    expect(merged.name).toBe('new name')
+    expect(merged.versions.map((v) => v.recordingId).sort()).toEqual(['r-laptop', 'r-phone', 'r1'])
+    expect(merged.activeVersionId).toBe(laptop.activeVersionId)
   }
 })
 

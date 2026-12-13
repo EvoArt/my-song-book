@@ -1,11 +1,14 @@
 /**
- * The shape of a song.
+ * The shape of the book.
  *
  * A Recording is raw audio and never changes. A Version is a recording plus settings, so "another go at the
- * strumming" and "the same strumming, edited differently" are the same kind of thing.
+ * strumming" and "the same strumming, edited differently" are the same kind of thing. A Scrap is an idea, with the
+ * versions of it. It may be glued into a Song or sit among the ideas, and it does not have to agree with any other
+ * scrap about key, speed or metre.
  */
 
-export const SCHEMA = 1
+/** 2: scraps stand on their own. 1: parts inside songs, until 0.4.0. See `legacy.ts`. */
+export const SCHEMA = 2
 
 /** Ticks per quarter note. Divisible by 3 as well as 4, so triplets will fit later. */
 export const PPQ = 480
@@ -13,7 +16,7 @@ export const SIXTEENTH = PPQ / 4
 
 export type Id = string
 export type Mode = 'major' | 'minor'
-export type PartKind = 'tune' | 'chords' | 'beat'
+export type ScrapKind = 'tune' | 'chords' | 'beat'
 
 export interface Key {
   /** Pitch class, 0 = C. */
@@ -97,7 +100,11 @@ export interface Transcription extends Tune {
   keys: { key: Key; score: number }[]
 }
 
-/** Non-destructive settings on a version. Absent means "let the analysis decide". */
+/**
+ * Non-destructive settings on a version. Absent means "let the analysis decide", or for numbers, nothing: no
+ * transposing, four beats in a bar. Each version has its own, because two takes of one idea may be sung in different
+ * keys, and so that undo covers all of them.
+ */
 export interface Edits {
   /** Beats per minute to read this take at. */
   tempo?: number
@@ -105,6 +112,12 @@ export interface Edits {
   barShift?: number
   /** Octaves added to the written pitch. */
   octave?: number
+  /** The key it was sung in, if the user has corrected the guess. As sung, before transposing. */
+  key?: Key
+  /** Semitones added to everything written. */
+  transpose?: number
+  /** Absent means 4. */
+  beatsPerBar?: number
   /**
    * The tune as corrected by hand. Once this is here it is what gets written: the analysis no longer has a say, and
    * `tempo` and `barShift` wait in case the user goes back to what was heard.
@@ -122,12 +135,26 @@ export interface Version {
   edits: Edits
 }
 
-export interface Part {
+export interface Scrap {
+  schema: number
   id: Id
+  /** May be empty: lists then say what it is and when it was made. */
   name: string
-  kind: PartKind
+  /** A few words about it. */
+  words: string
+  /** Lower case, sorted. */
+  tags: string[]
+  kind: ScrapKind
+  /** The song it is glued into, or null for one among the ideas. A song that is not here counts as none. */
+  songId: Id | null
+  updatedAt: number
   versions: Version[]
   activeVersionId: Id
+  /**
+   * Never stored. Marks a scrap made up on the spot for a recording that no scrap uses, so that every take can be found
+   * and played like any other idea. Saving it makes it a scrap like the rest.
+   */
+  loose?: true
 }
 
 export interface Song {
@@ -136,82 +163,93 @@ export interface Song {
   title: string
   createdAt: number
   updatedAt: number
-  beatsPerBar: number
-  /** Set by the user. Absent means "whatever the tune suggests". */
-  tempo?: number
-  /** Key the tune was sung in, if the user has corrected the guess. */
-  key?: Key
-  /** Semitones added to everything written. */
-  transpose: number
-  parts: Part[]
 }
 
 export const newId = (): Id => crypto.randomUUID()
 
-export const PART_NAMES: Record<PartKind, string> = { tune: 'Tune', chords: 'Strumming', beat: 'Beat' }
+export const KIND_NAMES: Record<ScrapKind, string> = { tune: 'Tune', chords: 'Strumming', beat: 'Beat' }
 
 export function newSong(title: string, now = Date.now()): Song {
-  return { schema: SCHEMA, id: newId(), title, createdAt: now, updatedAt: now, beatsPerBar: 4, transpose: 0, parts: [] }
+  return { schema: SCHEMA, id: newId(), title, createdAt: now, updatedAt: now }
 }
 
 export function newVersion(recordingId: Id, name: string, edits: Edits = {}, now = Date.now()): Version {
   return { id: newId(), name, createdAt: now, recordingId, edits: { ...edits } }
 }
 
-export function activeVersion(part: Part): Version {
-  return part.versions.find((v) => v.id === part.activeVersionId) ?? part.versions[0]
+export function newScrap(kind: ScrapKind, recordingId: Id, songId: Id | null, name = '', now = Date.now()): Scrap {
+  const version = newVersion(recordingId, 'Take 1', {}, now)
+  return { schema: SCHEMA, id: newId(), name, words: '', tags: [], kind, songId, updatedAt: now, versions: [version], activeVersionId: version.id }
 }
 
+/**
+ * The scrap a recording that no scrap uses is shown as. Its ids are the recording's, so it is the same wherever it is
+ * worked out; `taken` is the scrap ids already in use, in case an earlier one was given that id.
+ */
+export function looseScrap(r: RecordingInfo, taken: Set<Id> = new Set()): Scrap {
+  const id = taken.has(r.id) ? newId() : r.id
+  return {
+    schema: SCHEMA, id, name: '', words: '', tags: [], kind: 'tune', songId: null, updatedAt: r.createdAt,
+    versions: [{ id: r.id, name: 'Take 1', createdAt: r.createdAt, recordingId: r.id, edits: {} }], activeVersionId: r.id, loose: true,
+  }
+}
+
+export function activeVersion(scrap: Scrap): Version {
+  return scrap.versions.find((v) => v.id === scrap.activeVersionId) ?? scrap.versions[0]
+}
+
+/** When the idea was first recorded. */
+export const bornAt = (scrap: Scrap): number => Math.min(...scrap.versions.map((v) => v.createdAt))
+
 /** "Take 3": one past the highest number in use, so a deleted take's name is not reused straight away. */
-function nextTakeName(part: Part): string {
-  const used = part.versions.map((v) => Number(/^Take (\d+)/.exec(v.name)?.[1] ?? 0))
+function nextTakeName(scrap: Scrap): string {
+  const used = scrap.versions.map((v) => Number(/^Take (\d+)/.exec(v.name)?.[1] ?? 0))
   return `Take ${Math.max(0, ...used) + 1}`
 }
 
-/** Files a recording as a new part of the song. Returns the part. */
-export function addPart(song: Song, kind: PartKind, recordingId: Id, now = Date.now()): Part {
-  const version = newVersion(recordingId, 'Take 1', {}, now)
-  const same = song.parts.filter((p) => p.kind === kind).length
-  const name = same ? `${PART_NAMES[kind]} ${same + 1}` : PART_NAMES[kind]
-  const part: Part = { id: newId(), name, kind, versions: [version], activeVersionId: version.id }
-  song.parts.push(part)
-  song.updatedAt = now
-  return part
-}
-
-/** Files a recording as another version of an existing part, and makes it the active one. */
-export function addTake(song: Song, part: Part, recordingId: Id, now = Date.now()): Version {
-  const version = newVersion(recordingId, nextTakeName(part), {}, now)
-  part.versions.push(version)
-  part.activeVersionId = version.id
-  song.updatedAt = now
+/** Files a recording as another version of a scrap, and makes it the active one. */
+export function addTake(scrap: Scrap, recordingId: Id, now = Date.now()): Version {
+  const version = newVersion(recordingId, nextTakeName(scrap), {}, now)
+  scrap.versions.push(version)
+  scrap.activeVersionId = version.id
+  scrap.updatedAt = now
   return version
 }
 
 /** Another version of the same audio, to be edited separately. */
-export function copyVersion(song: Song, part: Part, source: Version, now = Date.now()): Version {
+export function copyVersion(scrap: Scrap, source: Version, now = Date.now()): Version {
   const base = source.name.replace(/ \(edit( \d+)?\)$/, '')
-  const taken = new Set(part.versions.map((v) => v.name))
+  const taken = new Set(scrap.versions.map((v) => v.name))
   let name = `${base} (edit)`
   for (let n = 2; taken.has(name); n++) name = `${base} (edit ${n})`
   const version = newVersion(source.recordingId, name, source.edits, now)
-  part.versions.push(version)
-  part.activeVersionId = version.id
-  song.updatedAt = now
+  scrap.versions.push(version)
+  scrap.activeVersionId = version.id
+  scrap.updatedAt = now
   return version
 }
 
-/** Removes a version, and the part with it if it was the last. Audio is left to `recordingsUsed`. */
-export function removeVersion(song: Song, part: Part, versionId: Id, now = Date.now()): void {
-  const at = part.versions.findIndex((v) => v.id === versionId)
-  if (at < 0) return
-  part.versions.splice(at, 1)
-  if (part.versions.length === 0) song.parts.splice(song.parts.indexOf(part), 1)
-  else if (part.activeVersionId === versionId) part.activeVersionId = part.versions[Math.max(0, at - 1)].id
-  song.updatedAt = now
+/** Removes a version. The last one stays: removing that would be deleting the scrap. Audio is left to `recordingsUsed`. */
+export function removeVersion(scrap: Scrap, versionId: Id, now = Date.now()): void {
+  const at = scrap.versions.findIndex((v) => v.id === versionId)
+  if (at < 0 || scrap.versions.length < 2) return
+  scrap.versions.splice(at, 1)
+  if (scrap.activeVersionId === versionId) scrap.activeVersionId = scrap.versions[Math.max(0, at - 1)].id
+  scrap.updatedAt = now
+}
+
+/** A new scrap with the version being heard, on the same recording, in the same place. */
+export function copyScrap(scrap: Scrap, name: string, now = Date.now()): Scrap {
+  const source = activeVersion(scrap)
+  const version = newVersion(source.recordingId, source.name, structuredClone(source.edits), now)
+  const { loose: _, ...rest } = structuredClone(scrap)
+  return { ...rest, id: newId(), name, updatedAt: now, versions: [version], activeVersionId: version.id }
 }
 
 /** Every recording some version still needs. Audio outside this set may be deleted. */
-export function recordingsUsed(songs: Song[]): Set<Id> {
-  return new Set(songs.flatMap((s) => s.parts.flatMap((p) => p.versions.map((v) => v.recordingId))))
+export function recordingsUsed(scraps: Scrap[]): Set<Id> {
+  return new Set(scraps.flatMap((s) => s.versions.map((v) => v.recordingId)))
 }
+
+/** Tags as they are kept: lower case, single spaces. */
+export const tidyTag = (tag: string): string => tag.trim().toLowerCase().replace(/\s+/g, ' ')

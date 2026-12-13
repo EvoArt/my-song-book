@@ -1,7 +1,12 @@
 # My Song Book: plan
 
-Hum a tune or strum some chords, and that recording becomes the start of a song. The song then grows:
-notation and tab, chords, beats, alternative versions of each part, tuning and timing fixes, a mix.
+A scrapbook for musical ideas, in the user's words "the sonic equivalent to a scrapbook of little scraps of notes that
+may have been written on a hanky and then glued to a relevant page". A song holds many little ideas. The user plays
+around with them, to see if one works as the chorus and another as a bridge. They may be in different keys, tempos and
+beats, and then one is shifted to suit the other, automatically or by hand. "It's about playing with ideas and stumbling
+on something great. It's about never forgetting those little ideas as well."
+
+Anything below is worth building as far as it helps with that.
 
 `CLAUDE.md` holds the rules and lessons. This file holds what gets built, in what order, and why.
 
@@ -47,14 +52,19 @@ when the user exports or syncs them.
 **Sync is a folder, not a service.** Google Drive was the other choice. It needs a Google Cloud project, and in a browser
 a click every hour or so. A folder needs neither, and works with whatever carries it.
 
+**Tags, not folders.** The user left the choice open. A scrap can be a riff and sad and half finished at once, and a tag
+can be shown and clicked like a folder. A song is the one place that works like a folder: a scrap is in one or in none.
+
 ## The model
 
 ```
-Song      title, metre, tempo, key, transpose
- └ Part       "Tune", "Strumming", "Beat"; knows which version is active
-    └ Version     a recording + edits (tempo hint, bar shift, grid, tuning, transpose …)
-       └ Recording    the raw audio. Immutable. Several versions may share one.
+Song      title
+Scrap     name, words, tags, kind; the song it is in, or none; knows which version is active
+ └ Version     a recording + edits (key, transpose, metre, tempo hint, bar shift, corrected tune, chords …)
+    └ Recording    the raw audio. Immutable. Several versions, and several scraps, may share one.
 ```
+
+Until 0.4.0 a song held parts, and had one key, transpose and metre for all of them. `legacy.ts` converts those.
 
 Analysis (pitch track, notes, beat map) is derived from a version. It can always be recomputed, so it is a
 cache and never the truth.
@@ -65,7 +75,8 @@ cache and never the truth.
 
 - [x] Record from the microphone with the platform's voice processing off; say what is wrong when it is silent
 - [x] Save the audio before analysing it, so a crash cannot lose a take
-- [x] File it: new song, new part of a song, or another version of an existing part
+- [x] File it: new song, new part of a song, or another version of an existing part (since A: among the ideas, in a
+      song, or another take of an idea)
 - [x] Hum → notes: pitch track, segmentation, tuning offset
 - [x] Notes → rhythm: tempo and bar lines worked out from free humming, following drift
 - [x] Key guess, with the runners-up offered
@@ -85,7 +96,7 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 
 ### M2: chords, correcting notes, and phone to laptop without thinking
 
-- [ ] Strummed recording → chord chart, on the song's beat map. Start from play-back's
+- [ ] Strummed recording → chord chart, on its own beat map. Start from play-back's
       `chordMatchScore` and sam's beat-synchronous Viterbi; add a bass-note term, as sam's `chords.py` does
 - [x] Chord suggestions under a melody: several harmonisations, plain to adventurous, each playable to hear, and each
       chord changeable. The odds are written by hand, because sam's Chordonomicon data is CC BY-NC (built 2026-12-12,
@@ -99,13 +110,40 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 - [x] Sync between phone and laptop, through a folder that Syncthing carries (built 2026-12-12, not yet tried on a real
       phone or with Syncthing itself). See `docs/sync.md`
 
+### Next: scraps
+
+M1 and M2 were built as if a song were one piece of music with parts that line up. It is a page of scraps that may not
+agree about anything. These three come before what is left of M2, and in this order, as each needs the one before.
+
+**A. Scraps stand on their own** (released as 0.5.0 on 2026-12-13, not yet tried on a phone by a person)
+
+- [x] A scrap has its own key, transpose and metre: each version of it does, and undo covers them
+- [x] A scrap exists by itself. It is in a song, or among the general ideas, and can be moved between them or copied
+- [x] Name, a few words, and tags on a scrap. Find by tag, by song or by typing
+- [x] All scraps from everywhere in one list, each playable from the list. Loose takes are in it too
+- [x] Deleting a song puts its scraps back among the ideas. Deleting a scrap is a separate, deliberate act
+- [x] Songs from before this open as they were, and sync copes while one device has not been updated
+
+**B. Playing with them**
+
+- [ ] Shift a recording's key and speed, each without the other. Candidate: signalsmith-stretch (MIT)
+- [ ] Try scraps together: one after another, or one on top of another, in any order, quickly, without committing to
+      anything. The scraps themselves are not changed
+- [ ] The app offers a fit: key, speed, and where one starts against the other. Every bit of it can be nudged by hand or
+      switched off
+- [ ] Key and tempo of a strum, as far as a fit needs them. The full chord chart can come later
+
+**C. Keeping what works**
+
+- [ ] Keep an arrangement beside others, and say what a scrap is in it: verse, chorus, bridge. The same scrap may be
+      the chorus in one and the bridge in another
+- [ ] Old ideas brought up again now and then
+
 ### M3: timing and tuning of the audio itself
 
 - [ ] Gridding: warp the recording so its notes land on the beat, strength 0–100%. The beat map from M1 is
       already the list of warp markers
 - [ ] Autotune: pull sung notes to the written ones, with strength and speed, keeping the voice's character
-- [ ] Change a recording's key or tempo without changing the other. Candidate: signalsmith-stretch (MIT, WASM)
-- [ ] "Make these fit": find the key where voice and guitar agree, and move whichever suffers least
 - [ ] Two versions of one take side by side with different settings
 
 ### M4: beats and the mix
@@ -115,7 +153,6 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
 - [ ] Drum kit, step grid, groove from the original performance or straight
 - [ ] Generated patterns that follow the song's tempo and accents
 - [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb. Export WAV, MP3, MIDI, MusicXML
-- [ ] Sections (verse, chorus) and arrangement
 
 ## Risks
 

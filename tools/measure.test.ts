@@ -15,7 +15,7 @@ test('synthetic tunes', () => {
           const t0 = performance.now()
           const l = listen(x, 48000)
           ms.push(performance.now() - t0)
-          const w = write(l, tune.beatsPerBar)
+          const w = write(l, { beatsPerBar: tune.beatsPerBar })
           const wanted = tune.line.map(([p]) => p).join()
           const beats: number[] = []
           tune.line.reduce((at, [, b]) => (beats.push(at), at + b), 0)

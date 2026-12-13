@@ -1,114 +1,127 @@
-# Handover, 2026-12-12 (evening)
+# Handover, 2026-12-13
 
-For the next Claude session. `CLAUDE.md` has the rules and `plan.md` the order of work; this is only what they do not
-say. Rewrite it or delete it when you finish, so it never describes an older state.
+For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
+Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
-Check with `gh release list` and `git status` rather than trusting this page.
+* 0.5.0 is released from `main`: piece A, scraps stand on their own. Ask before committing, pushing or releasing
+  anything after it. That approval was for 0.5.0 only.
+* Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
+  badly, that matters more than what follows.
 
-* 0.4.0 adds sync through a shared folder. 0.3.0 added chord suggestions, 0.2.0 note correction.
+## The user has said what this is for
 
-Nobody has yet reported humming into this app, and the Android app has never been run by us. Ask how it went before
-building on top of the analysis. A take that comes out wrong is worth more than any new feature: ask for it as a song
-file, but do not put it in the repository, which is public.
+Read the top of `CLAUDE.md` and of `plan.md`: a scrapbook, and scraps are not supposed to line up. Scraps "can also move
+between songs and be kept in a general idea folder, with either folder names or maybe tags for navigation and
+searching". When a choice is not covered here, ask which option makes it easier to play around, or harder to lose an
+idea.
 
-## What was just finished: sync through a shared folder
+## What A came to
 
-The user chose Syncthing over Google Drive. `docs/sync.md` is the guide for them.
+* `Scrap` replaces `Part` and is stored on its own (`scraps` store, `Scrap (…) (…).json` ledgers). `songId` is null
+  among the ideas, and a song that is not here counts as none.
+* Key, transpose and beats in a bar are on each version's `Edits`. `write(listening, edits)` and `sheetFor(edits, t)`
+  no longer take a song.
+* Loose takes are made up as scraps on the spot (`looseScrap`, marked `loose`), with the recording's id. Not stored or
+  synced until the user changes something on one. If a stored scrap already has that id, the loose one gets a random
+  id, for display only.
+* The home screen lists every scrap, newest first, with a play button, a search box, and chips for "Not in a song" and
+  each tag. A scrap has its own page (`#/scrap/<id>`): name, words, kind, tags, where it is, copy, delete. A song page
+  shows its scraps oldest first, and can glue in an idea.
+* After recording, "With my ideas" is the first answer. Recording from a scrap's page offers another take of it.
+* A copy is a new scrap with the version being heard, on the same recording.
+* Database version 2: `songs2` and `scraps` are filled from 0.4.0's `songs`, which is left untouched. If another tab
+  still runs 0.4.0, the upgrade is blocked and the app says to close it. That message has not been seen working.
+* Song files are schema 2: the song plus its scraps. Schema 1 files are converted on opening.
+  `test/fixtures/ode-0.4.0.songbook.zip` is one made by 0.4.0.
+* Sync: one ledger per song and per scrap, format 2. Old song ledgers (format 1) are converted entry by entry, keeping
+  device and number: takes go to their part's scrap, each also saying the scrap's name, kind and song; `active/<part>`
+  becomes `active`; song key, transpose and metre go to every scrap as `legacy/…`, and are put on a version only while
+  that version has not been changed since. `order` is dropped. The takes ledger is unchanged, still format 1.
+* A song deleted on a device still on 0.4.0 is deleted with its scraps, as 0.4.0 promised its user, unless they were
+  changed elsewhere meanwhile. Deleted on an updated device, its scraps stay.
 
-| File | Part it plays |
-|---|---|
-| `src/core/ledger.ts` | A song with who changed what. Two can be combined in any order, with the same result |
-| `src/core/sync.ts` | One round: read what arrived, settle every song, then move audio, then write this device's files |
-| `src/platform/folder.ts`, `SyncFolderPlugin.java` | The folder itself, in Chrome or Edge and on Android |
-| `src/platform/memory.ts` | What this device remembers, in a database apart from the songs |
-| `src/ui/sync.svelte.ts` | When: after a change, every 20 seconds while on screen, and on coming back |
+### How it was checked
 
-Checked with 4000 random histories of three simulated devices with failures, half-written files and Syncthing's way of
-settling conflicts; by breaking the code on purpose in seven ways, all caught; and in `npm run e2e` with two browsers and
-real folders. **Not checked:** Syncthing itself, and anything in `SyncFolderPlugin.java`, which has only been compiled.
+* `npm test`, with `SEEDS=4000` for sync. The random test now starts about half the devices on 0.4.0, runs some of
+  them with 0.4.0's own sync (`test/support/v0.4.0/`), updates them at random, and also moves, copies, tags, renames
+  and deletes scraps and songs.
+* Broken on purpose, each was noticed: ideas not counted as used by sync; converted scrap ledgers not given the old
+  `seen`; converted ledgers not remembered before writing. The last was a real bug, found by seed 233: a scrap's
+  ledger was lost and the device would have reused its own numbers.
+* `npm run e2e`, which now also files a take among the ideas, moves, tags, finds and plays one on a 360px phone screen,
+  glues one into a song, opens the 0.4.0 song file, and builds 0.4.0 from its tag, makes a song with it in Edge, and
+  opens that database with this version. Screenshots looked at.
+* `npm run check`.
+* Not tried: Android, a real Syncthing, a real 0.4.0 phone.
 
-Look there first if the phone misbehaves:
+## Known and left alone, from A
 
-* Whether Syncthing notices files the app writes. If not at once, it does at its next full scan, an hour by default.
-* Whether names come out right. Android may add an ending or a number to a file it creates.
-* How long listing a folder of a few hundred files takes, every 20 seconds, on the Redmi.
+* Scraps in a song are in the order they were first recorded. There is no reordering; arrangements are piece C.
+* A loose take shows as a tune and is analysed as one until the user says what it is.
+* Converted scrap ledgers keep their `legacy/…` entries for good. Harmless, but untidy.
+* The `songs` store from 0.4.0 should go in a later release, with a database version 3.
+* The home list may get long. Nothing pages or groups it.
+* `relist` reads every recording's description after each save. Fine for hundreds; not measured beyond that.
 
-Known and left alone:
+## For the piece after: B, playing scraps together
 
-* If a song is deleted on the only device that has its audio, while another that has only the song so far goes on with
-  it, the song comes back without sound. The screen says the recording has not arrived.
-* Ledgers of deleted songs stay in the folder for good. They are small.
+[signalsmith-stretch](https://www.npmjs.com/package/signalsmith-stretch) was looked at but not tried. 1.3.2, MIT, about
+110 KB, WASM in an AudioWorklet. Each recording gets a node with its own `rate` and `semitones`, which can be changed while
+it plays, so nudging can be heard as it happens. `formantCompensation` is there to keep a shifted voice sounding like the
+same person. It loads its worklet from a blob URL: check early that Android's web view allows that. `player.ts` would need
+to play such nodes beside its buffers.
 
-## Before that: chord suggestions
+How natural a shifted voice or guitar sounds is the biggest unknown. Let the user hear it before building much on it.
 
-| File | Part it plays |
-|---|---|
-| `src/core/music/chords.ts` | What a chord is: notes, spelling, a strum to listen to, the chart as text |
-| `src/core/music/harmony.ts` | Choosing chords for a tune, other choices for one chord, and where a chart falls after a new reading |
-| `src/ui/ChordPanel.svelte` | The list of ideas with Hear and Use, and a menu for each chosen chord |
-| `src/core/music/score.ts` | Names above the stave. A note held through a change is written as two, tied |
+A fit for a hum can start from what `listen` and `write` already give: key, tempo and beat map. A strum gives none of
+those yet.
 
-An accepted suggestion is a setting on the tune's version (`edits.chords`), not a new part. That answers the old question
-of a Version with no recording: there is none. It also keeps the chords on the notes they were made for, which a separate
-part could not do while parts do not line up. Older copies of the app ignore the setting, so `SCHEMA` did not change.
+## Known and left alone
 
-Checked with 62 unit tests, `npm run e2e`, and by looking at the pictures. **Nobody has listened to it.** The odds in
-`CHANGES`, the weight `FIT`, and which chords count as adventurous are guesses until somebody has.
+Sync:
 
-Known and left alone:
+* `SyncFolderPlugin.java` has been compiled and never run. If the phone misbehaves, look at whether Syncthing notices files
+  the app writes, whether Android changed their names, and how long listing the folder takes.
+* If a song is deleted on the only device that has its audio, while another device that has only the song so far goes on
+  with it, the song comes back without sound.
 
-* A chord can be exchanged or left out, but not added where there is none or moved by a beat.
-* In three-four, chords change only at bar lines.
-* Suggestions follow the key. If the key is guessed wrong, so are they, and nothing on the panel says so.
-* `voicing` is for the ear and may need more than four fingers. Chord shapes on the page need a real fingering.
-* Undo is kept in memory only, and covers a version's settings. Key, transpose and beats in a bar belong to the song
-  and are not undone by it.
-* Changing beats in a bar on a corrected tune redraws the bar lines but leaves the notes and chords where they were.
+Notes and chords:
+
+* A chord can be exchanged or left out, but not added or moved. In three-four, chords change only at bar lines.
+* Suggested chords follow the key. If that is wrong, so are they, and nothing says so. The odds in `harmony.ts` are guesses
+  until somebody has listened.
+* Changing beats in a bar on a corrected tune moves the bar lines but not the notes or chords.
 * `octaveToFit` looks at the whole tune. Moving one note off the end of the neck moves everything by an octave.
 * The note tools cover about a third of a phone screen.
 
-## Next: a strummed recording becomes a chord chart
+## Later: a strummed recording becomes a chord chart
 
-Today a `chords` part only plays; `PartCard` says "Chords are not written out yet". Best started with a real strum take.
+Wanted, but after A to C. Start with a real strum recording.
 
-Read first, both on the author's machine only:
-
-* play-back, `lib/dsp/chroma.dart`: `chordMatchScore`. Its comments explain each penalty and what was measured.
-  `bestChordMatch` picks by margin over the runner-up.
-* sam, `analysis/chords.py`: 60 lines. Chroma per beat, plus 0.6 × a bass score from E2 to F#3, then a Viterbi with a
-  flat cost for changing chord. It was given the song's 11 chords by hand. Here the list has to come from the key.
-
-What is there already: `Chart` and `WrittenChord` in the model, names, the chart as text, and playback. The lists of
-chords in a key are in `harmony.ts`, not exported. A chart from a strum can be saved in the same `edits.chords` on its
-own version, and once there it should win over the analysis, as `edits.tune` does.
-
-Things to settle before writing code:
-
-* **Where the beats come from.** `findRhythm` takes single notes. A strum take needs its own beat map, from attacks
-  (`findAttacks` in `notes.ts` is a start). Down and up strums fall on eighths, so expect the same half/double doubt.
-* **Parts do not line up yet.** Each recording has its own beat map and its own first bar. A way is needed to say which
-  bar of the tune a strum take starts at. Nothing in the model says this.
-* **Where results live.** `Listening` holds only notes. Chroma and attacks depend only on the audio, so they belong
-  on the slow, cached side; choosing chords from them belongs on the quick side, because it depends on the key.
-  `listen()` is not told what kind of part it is for, and the cache is keyed by recording alone.
-
-`fft` is in `pitch.ts`. `accompany` in `chords.ts` with `renderLine` gives test strums, but they are near-nut voicings
-of the app's own making: also test wide six-string ones, because those are what broke play-back.
+* Read play-back's `lib/dsp/chroma.dart` (`chordMatchScore`, `bestChordMatch`) and sam's `analysis/chords.py`. Both are on
+  the author's machine only.
+* `findRhythm` takes single notes, so a strum needs its own beat map, from attacks. `findAttacks` in `notes.ts` is a start.
+* Chroma and attacks depend only on the audio, so they belong in `listen`, which is not told what kind of take it has.
+  Choosing chords depends on the key, so it belongs in `write`.
+* Save the chart in `edits.chords`, as suggestions are, and let a corrected one win over the analysis.
+* Test with wide six-string voicings, which broke play-back. `voicing` in `chords.ts` only makes ones near the nut.
 
 ## Waiting on the user
 
-1. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top.
-2. Whether the suggested chords sound right, and which do not.
+1. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
+   update from 0.4.0 to 0.5.0 on the phone is the first real test of the database upgrade with real songs.
+2. Whether the suggested chords sound right.
 3. Whether sync works on the real phone with Syncthing.
 
 ## Small traps
 
-* alphaTab counts 960 to a quarter note and this app 480. It also draws before `api.tex()` returns, so in `Sheet` it
-  is called inside `untrack`; without that Svelte loops until it gives up.
+* alphaTab counts 960 to a quarter note and this app 480. It also draws before `api.tex()` returns, so in `Sheet` it is
+  called inside `untrack`; without that Svelte loops until it gives up.
 * alphaTex takes one pair of braces after a beat: `3.3.4 {d ch "C"}`. A second pair is an error.
 * `\ks` for a minor key is named by its own tonic, not its relative major.
 * In the end-to-end run, compare widths with the viewport, not `innerWidth`, which grows with content that is too wide.
-* Passing steps do not show that the page looks right. Look at the pictures in `.e2e/`.
-* `transcribe.test.ts` can time out at 5 s when the machine is busy with another build. Run it again before believing it.
+* The system's folder window cannot be worked from the end-to-end run. A folder inside the browser stands in for it.
+* Another session may be working in this folder at the same time. It has happened. Look at `git status` before you start,
+  and again before you commit.

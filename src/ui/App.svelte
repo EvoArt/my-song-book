@@ -6,16 +6,19 @@
   import FileTake from './FileTake.svelte'
   import Home from './Home.svelte'
   import Record from './Record.svelte'
+  import ScrapPage from './ScrapPage.svelte'
   import SongPage from './SongPage.svelte'
   import { attempt, book, changed, refresh } from './store.svelte'
   import { holdSync, startSync } from './sync.svelte'
 
   let hash = $state(location.hash)
-  /** Set while the microphone is open. `songId` is where the take is expected to go. */
-  let recording = $state<{ songId: Id | null } | null>(null)
-  let filing = $state<{ recordingId: Id; songId: Id | null } | null>(null)
+  /** Where the microphone was opened from, while it is open: the likely place for the take. */
+  type From = { songId: Id | null; scrapId: Id | null }
+  let recording = $state<From | null>(null)
+  let filing = $state<(From & { recordingId: Id }) | null>(null)
 
   const song = $derived(book.songs.find((s) => hash === `#/song/${s.id}`))
+  const scrap = $derived(book.scraps.find((s) => hash === `#/scrap/${s.id}`))
 
   onMount(() => {
     void keepStorage()
@@ -27,19 +30,19 @@
     return () => stopSync()
   })
 
-  function record(songId: Id | null) {
+  function record(from: From) {
     stop()
     holdSync(true)
-    recording = { songId }
+    recording = from
   }
 
   async function recorded(recordingId: Id | null) {
-    const songId = recording?.songId ?? null
+    const from = recording ?? { songId: null, scrapId: null }
     recording = null
     await attempt(refresh)
     if (recordingId) changed()
     holdSync(false)
-    if (recordingId) filing = { recordingId, songId }
+    if (recordingId) filing = { ...from, recordingId }
   }
 </script>
 
@@ -56,10 +59,14 @@
   <p class="muted loading">Opening…</p>
 {:else if song}
   {#key song.id}
-    <SongPage {song} onrecord={() => record(song.id)} />
+    <SongPage {song} onrecord={() => record({ songId: song.id, scrapId: null })} />
+  {/key}
+{:else if scrap}
+  {#key scrap.id}
+    <ScrapPage {scrap} onrecord={() => record({ songId: scrap.songId, scrapId: scrap.loose ? null : scrap.id })} />
   {/key}
 {:else}
-  <Home onrecord={() => record(null)} onfile={(recordingId) => (filing = { recordingId, songId: null })} />
+  <Home onrecord={() => record({ songId: null, scrapId: null })} />
 {/if}
 
 {#if recording}<Record ondone={recorded} />{/if}

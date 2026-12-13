@@ -1,16 +1,48 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
-import type { Id, RecordingInfo, Song } from '../core/model'
+import { toFloat } from '../core/dsp/wav'
+import { activeVersion, bornAt, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { same } from '../core/same'
-import { loadSongs, looseRecordings, removeSong, saveSong } from '../platform/db'
+import { allRecordings, deleteScrap, loadRecording, loadScraps, loadSongs, looseRecordings, removeScrap, removeSong, saveScrap, saveSong } from '../platform/db'
+import { play, stop } from '../platform/player'
 
-export const book = $state({ songs: [] as Song[], loose: [] as RecordingInfo[], ready: false, message: '', /** Goes up when sync has brought something. */ arrivals: 0 })
+export const book = $state({
+  songs: [] as Song[],
+  /** Every scrap, including those made up for loose recordings, which are marked `loose`. */
+  scraps: [] as Scrap[],
+  /** What is known about each recording here, for lengths. One missing has not arrived from another device yet. */
+  recordings: {} as Record<Id, RecordingInfo>,
+  ready: false,
+  message: '',
+  /** Goes up when sync has brought something. */
+  arrivals: 0,
+})
+
+const stored = () => book.scraps.filter((s) => !s.loose)
 
 export async function refresh(): Promise<void> {
-  const songs = await loadSongs()
+  const [songs, scraps] = await Promise.all([loadSongs(), loadScraps()])
   book.songs = songs
-  book.loose = await looseRecordings(songs)
+  book.scraps = scraps
+  await relist()
   book.ready = true
+}
+
+/** Brings the loose recordings up to date: one appears when the last version using it goes, and goes when it is filed. */
+async function relist(): Promise<void> {
+  const all = await allRecordings()
+  book.recordings = Object.fromEntries(all.map((r) => [r.id, r]))
+  const loose = await looseRecordings($state.snapshot(stored()) as Scrap[])
+  const wanted = new Set(loose.map((r) => r.id))
+  const keep = book.scraps.filter((s) => !s.loose || wanted.has(s.versions[0].recordingId))
+  const taken = new Set(keep.map((s) => s.id))
+  for (const r of loose) {
+    if (keep.some((s) => s.loose && s.versions[0].recordingId === r.id)) continue
+    const scrap = looseScrap(r, taken)
+    taken.add(scrap.id)
+    keep.push(scrap)
+  }
+  book.scraps = keep
 }
 
 let listener = () => {}
@@ -18,18 +50,53 @@ let listener = () => {}
 export const onChanged = (work: () => void) => void (listener = work)
 export const changed = () => listener()
 
-/** Call after changing a song in place. */
-export async function save(song: Song): Promise<void> {
-  song.updatedAt = Date.now()
-  await saveSong($state.snapshot(song) as Song)
+/** Call after changing a song or scrap in place, or to keep a new one. A loose scrap saved becomes one like the rest. */
+export async function save(item: Song | Scrap): Promise<void> {
+  item.updatedAt = Date.now()
+  if ('versions' in item) {
+    delete item.loose
+    if (!book.scraps.includes(item)) book.scraps.push(item)
+    await saveScrap($state.snapshot(item) as Scrap)
+  } else {
+    if (!book.songs.includes(item)) book.songs.unshift(item)
+    await saveSong($state.snapshot(item) as Song)
+  }
   changed()
-  book.loose = await looseRecordings($state.snapshot(book.songs) as Song[])
+  await relist()
 }
 
+/** A scrap and the audio no other scrap uses. A loose one is only its recording. */
+export async function forgetScrap(scrap: Scrap): Promise<void> {
+  await deleteScrap($state.snapshot(scrap) as Scrap)
+  book.scraps = book.scraps.filter((s) => s.id !== scrap.id)
+  changed()
+  await relist()
+}
+
+/** A song, with its scraps put back among the ideas first, so that nothing is lost if this stops half way. */
+export async function forgetSong(song: Song): Promise<void> {
+  for (const scrap of scrapsIn(song.id)) {
+    scrap.songId = null
+    await save(scrap)
+  }
+  book.songs = book.songs.filter((s) => s.id !== song.id)
+  await removeSong(song.id)
+  changed()
+}
+
+/** The scraps glued into a song, oldest first. */
+export const scrapsIn = (songId: Id): Scrap[] => book.scraps.filter((s) => s.songId === songId).sort((a, b) => bornAt(a) - bornAt(b))
+
+/** The song a scrap is in, if that song is here. */
+export const songOf = (scrap: Scrap): Song | undefined => (scrap.songId ? book.songs.find((s) => s.id === scrap.songId) : undefined)
+
+/** What to call a scrap that has no name. */
+export const title = (scrap: Scrap): string => scrap.name || `${KIND_NAMES[scrap.kind]}, ${when(bornAt(scrap))}`
+
 /**
- * For sync: puts `next` in place of `expected`, where null is no song. Returns false, and does nothing, if the song is
- * not as expected because the user has changed it. The copy on display is checked and replaced in one go, as the next
- * edit will save that copy whole.
+ * For sync: puts `next` in place of `expected`, where null is none. Returns false, and does nothing, if it is not as
+ * expected because the user has changed it. The copy on display is checked and replaced in one go, as the next edit
+ * will save that copy whole.
  */
 export async function swapSong(id: Id, expected: Song | null, next: Song | null): Promise<boolean> {
   const at = book.songs.findIndex((s) => s.id === id)
@@ -42,6 +109,22 @@ export async function swapSong(id: Id, expected: Song | null, next: Song | null)
   } else if (now) {
     book.songs.splice(at, 1)
     await removeSong(id)
+  }
+  return true
+}
+
+export async function swapScrap(id: Id, expected: Scrap | null, next: Scrap | null): Promise<boolean> {
+  const at = book.scraps.findIndex((s) => s.id === id)
+  // One made up for a loose recording is not stored, so sync does not know it.
+  const now = at < 0 || book.scraps[at].loose ? null : ($state.snapshot(book.scraps[at]) as Scrap)
+  if (!same(now, expected)) return false
+  if (next) {
+    if (at >= 0) book.scraps[at] = next
+    else book.scraps.push(next)
+    await saveScrap(next)
+  } else if (now) {
+    book.scraps.splice(at, 1)
+    await removeScrap(id)
   }
   return true
 }
@@ -62,3 +145,20 @@ export const clock = (seconds: number) =>
 
 export const when = (time: number) =>
   new Date(time).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Which scrap is playing from a list, if any. */
+export const heard = $state({ id: '' as Id | '' })
+
+/** Plays a scrap's recording, or stops it if it is the one playing. */
+export const hearScrap = (scrap: Scrap) =>
+  attempt(async () => {
+    const again = heard.id === scrap.id
+    stop()
+    if (again) return
+    const r = await loadRecording(activeVersion(scrap).recordingId)
+    if (!r) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
+    heard.id = scrap.id
+    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate }], () => {
+      if (heard.id === scrap.id) heard.id = ''
+    })
+  })

@@ -1,7 +1,15 @@
 # My Song Book
 
-A songwriting notebook. Hum a tune or strum chords into it, and the recording becomes the start of a song, or
-another part of one, with notation, guitar tab, versions, and later chords, beats and a mix.
+A scrapbook for musical ideas: the equivalent in sound of notes written on a hanky and glued to the right page. A song is
+a page of scraps, hummed or strummed at different times, in different keys and at different speeds. The user plays with
+them, tries one as the chorus and another as the bridge, shifts one to fit the other, and stumbles on something good.
+
+So: **scraps do not have to agree.** Never need them to share a key, tempo, metre or beat, and never treat it as a
+fault when they do not. Fitting them together is something the user does for fun, with the app's help, automatically or
+by hand, and can always undo. **Scraps do not have to belong anywhere either.** One can sit among the general ideas, be
+glued into a song, and be moved to another. And **no idea is ever forgotten**, however small or badly it fits.
+
+Notation, tab, chords, beats and the mix serve that. They are not the point of it.
 
 Read `plan.md` for what is being built and in what order. Update its checkboxes as work lands. `HANDOVER.md` is where
 the last session stopped and what comes next.
@@ -33,7 +41,8 @@ loads itself twice and every file fails with "failed to find the current suite";
 | Path | What it does |
 |---|---|
 | `src/core/` | Pure TypeScript: no DOM, no Svelte, no Web Audio. Everything here is unit-tested |
-| `src/core/model.ts` | Song, Part, Version, Recording |
+| `src/core/model.ts` | Song, Scrap, Version, Recording |
+| `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
@@ -46,12 +55,22 @@ loads itself twice and every file fails with "failed to find the current suite";
 ## Rules that are easy to break
 
 **A recording is never modified.** Timing, tuning and key changes are settings on a Version, applied when
-playing or drawing. Two versions may share one recording, so deleting a version must not delete audio another
-still uses.
+playing or drawing. Two versions, or two scraps, may share one recording, so deleting one must not delete audio
+another still uses.
+
+**Key, transpose and beats in a bar are settings on a version** (`Edits`), not on a song or scrap. Two takes of one
+idea may be sung in different keys, and undo covers them. Absent means the guess, no transposing, four in a bar.
 
 **Save first, analyse second.** The audio goes to storage the moment recording stops, before any analysis and
 before asking where to file it. An idea that is lost cannot be hummed again. An unfiled take is listed on the
 home screen until it is filed or deleted.
+
+**A loose take is shown as a scrap but not stored as one.** `looseScrap` makes one up, marked `loose`, for each
+recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
+anything on it. So `Local.scraps()` and `swapScrap` must leave loose ones out.
+
+**Deleting a song keeps its scraps**, among the ideas. Deleting a scrap deletes its audio, unless another scrap uses
+it. Removing a version keeps its audio as a loose take. A scrap always keeps its last version.
 
 **Never hardcode a sample rate.** Take it from the `AudioContext` that recorded. play-back's ancestor assumed
 44100 on a 48000 device and every note came out about 1.5 semitones off.
@@ -98,8 +117,18 @@ files come late, in any order and half written. So two devices never write one f
 things are deleted only because a ledger says so. `ledger.ts` explains how changes made apart are put together. If you
 change either file, run `npm test` with `SEEDS=4000`. Random histories found a lost take that no hand-written test had.
 
-**Songs on display are the ones to sync.** `swapSong` in `store.svelte.ts` checks and replaces the copy on screen in one
-go, because the next edit saves that copy whole. Writing a synced song only to the database would lose it.
+**Songs and scraps on display are the ones to sync.** `swapSong` and `swapScrap` in `store.svelte.ts` check and
+replace the copy on screen in one go, because the next edit saves that copy whole. Writing a synced one only to the
+database would lose it.
+
+**Converting a 0.4.0 song ledger keeps every entry's device and number** (`convertLedger`). Devices convert the same
+song days apart, and a device still on 0.4.0 goes on writing old ledgers, so the conversion must come out the same
+wherever and whenever it is done. A converted ledger is remembered before anything else happens: the song's old
+ledger is all there is to make it from, and it is about to be replaced. Forgetting one once made a device reuse its
+own numbers. `test/support/v0.4.0/` is the released code, frozen, for testing against. Do not change it.
+
+**The database keeps 0.4.0's songs** in the `songs` store, untouched, beside `songs2` and `scraps`. Leave them for a
+release or two in case the conversion went wrong, then remove them in a version 3 upgrade.
 
 **Call `changed()` after anything the user does that is worth syncing.** `save` does it already.
 
@@ -137,6 +166,10 @@ An unvoiced frame is `NaN`. Anything that sums or averages pitch must skip them:
 estimate once and silently emptied about half of all takes.
 
 ## What has been measured (2026-12-12)
+
+* Scraps (0.5.0): unit tests, 4000 random sync histories including devices that start on 0.4.0 or stay
+  on it, and the end-to-end run, which also opens a database made by the real 0.4.0 build in Edge. Nobody has used
+  them on a phone.
 
 * Synthetic hums (30 cents sharp, vibrato, scoops, 18 ms of jitter, 8% tempo drift): every pitch, rhythm and key
   right, except that tunes of nearly all crotchets at 140 bpm are read at half speed. That is a true ambiguity,

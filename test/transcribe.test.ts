@@ -7,7 +7,7 @@ const soundsOf = (line: Line) => line.flatMap(([p], i) => (p === null ? [] : [{ 
 
 function hear(line: Line, how = {}, beatsPerBar = 4, edits = {}) {
   const x = perform(line, { ...HUMAN, ...how })
-  const t = write(listen(x, (how as { sampleRate?: number }).sampleRate ?? 48000), beatsPerBar, edits)
+  const t = write(listen(x, (how as { sampleRate?: number }).sampleRate ?? 48000), { beatsPerBar, ...edits })
   return { ...t, got: t.notes.map((n) => ({ pitch: n.pitch, beat: (n.tick - t.notes[0].tick) / 480 })) }
 }
 
@@ -64,7 +64,7 @@ describe('settings on a version', () => {
 
   test('transposing moves notes and key together', () => {
     const t = hear(line)
-    const sheet = sheetFor({ transpose: 2 }, {}, t)
+    const sheet = sheetFor({ transpose: 2 }, t)
     expect(sheet.notes.map((n) => n.pitch)).toEqual(t.notes.map((n) => n.pitch + 2))
     expect(sheet.key).toEqual({ tonic: 2, mode: 'major' })
   })
@@ -73,10 +73,10 @@ describe('settings on a version', () => {
 describe('takes with nothing in them', () => {
   test('silence, noise and an empty recording give no notes and do not throw', () => {
     for (const x of [new Float32Array(48000), new Float32Array(0), new Float32Array(100), perform([[null, 4]], { noise: 0.001 })]) {
-      const t = write(listen(x, 48000), 4)
+      const t = write(listen(x, 48000))
       expect(t.notes).toEqual([])
       expect(Number.isFinite(t.tempo)).toBe(true)
-      expect(sheetFor({ transpose: 0 }, {}, t).notes).toEqual([])
+      expect(sheetFor({}, t).notes).toEqual([])
     }
   })
 

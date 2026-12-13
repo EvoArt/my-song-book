@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { copyVersion, addPart, newSong, SIXTEENTH as S, type Tune } from '../src/core/model'
+import { copyVersion, newScrap, SIXTEENTH as S, type Tune } from '../src/core/model'
 import {
   addAfter, joinNext, movePitch, moveRest, moveStart, removeNote, scaleTempo, setLength, shiftBar, splitNote,
 } from '../src/core/music/correct'
@@ -110,13 +110,12 @@ test('nothing is ever changed in place, or allowed to overlap or leave the grid'
 
 test('a corrected version keeps its notes whatever the analysis is told, and its twin is untouched', () => {
   const heard = listen(perform(TUNES.twinkle.line, HUMAN), 48000)
-  const song = newSong('x')
-  const part = addPart(song, 'tune', 'r')
-  const { notes, beats, tempo } = write(heard, 4)
-  part.versions[0].edits.tune = movePitch({ notes, beats, tempo }, 0, 3)!
-  const twin = copyVersion(song, part, part.versions[0])
+  const scrap = newScrap('tune', 'r', null)
+  const { notes, beats, tempo } = write(heard)
+  scrap.versions[0].edits.tune = movePitch({ notes, beats, tempo }, 0, 3)!
+  const twin = copyVersion(scrap, scrap.versions[0])
   twin.edits.tune = removeNote(twin.edits.tune!, 0)
-  expect(write(heard, 4, { ...part.versions[0].edits, tempo: 50, barShift: 2 }).notes).toEqual([{ ...notes[0], pitch: notes[0].pitch + 3 }, ...notes.slice(1)])
-  expect(write(heard, 4, twin.edits).notes).toEqual(notes.slice(1))
-  expect(write(heard, 4, {}).notes).toEqual(notes)
+  expect(write(heard, { ...scrap.versions[0].edits, tempo: 50, barShift: 2, beatsPerBar: 3 }).notes).toEqual([{ ...notes[0], pitch: notes[0].pitch + 3 }, ...notes.slice(1)])
+  expect(write(heard, twin.edits).notes).toEqual(notes.slice(1))
+  expect(write(heard, {}).notes).toEqual(notes)
 })

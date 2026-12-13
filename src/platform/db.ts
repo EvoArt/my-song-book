@@ -1,14 +1,21 @@
 /** Storage on this device. Audio is kept apart from its description so that lists do not load it. */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import { recordingsUsed, type Id, type Recording, type RecordingInfo, type Song } from '../core/model'
+import { convertSong, type SongV1 } from '../core/legacy'
+import { recordingsUsed, type Id, type Recording, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import type { Listening } from '../core/transcribe'
 
 /** Raise this whenever `listen` changes, so that old results are worked out again. */
 const LISTENING_VERSION = 1
 
 interface Schema extends DBSchema {
-  songs: { key: Id; value: Song }
+  /**
+   * Songs as 0.4.0 left them, with their parts inside. Copied into `songs2` and `scraps` when this version first opened
+   * the database, and since then neither read nor written. Kept for a release or two in case the copying went wrong.
+   */
+  songs: { key: Id; value: SongV1 }
+  songs2: { key: Id; value: Song }
+  scraps: { key: Id; value: Scrap }
   recordings: { key: Id; value: RecordingInfo }
   audio: { key: Id; value: Int16Array<ArrayBuffer> }
   listenings: { key: Id; value: { version: number; listening: Listening } }
@@ -17,15 +24,46 @@ interface Schema extends DBSchema {
 let opening: Promise<IDBPDatabase<Schema>> | null = null
 
 function db(): Promise<IDBPDatabase<Schema>> {
-  return (opening ??= openDB<Schema>('my-song-book', 1, {
-    upgrade(d) {
-      d.createObjectStore('songs', { keyPath: 'id' })
-      d.createObjectStore('recordings', { keyPath: 'id' })
-      d.createObjectStore('audio')
-      d.createObjectStore('listenings')
-    },
+  return (opening ??= open().catch((e) => {
+    opening = null
+    throw e
   }))
 }
+
+const open = () => new Promise<IDBPDatabase<Schema>>((resolve, reject) => {
+  // A tab still running an older version holds the database at its old shape until it is closed.
+  const blocked = () => reject(new Error('My Song Book is open in another tab or window, from before it was updated. Close that one, then reload this.'))
+  openDB<Schema>('my-song-book', 2, {
+    blocked,
+    // A newer version wants to change the database: let it, and open it again when next needed.
+    blocking() {
+      void opening?.then((d) => d.close())
+      opening = null
+    },
+    async upgrade(d, old, _, tx) {
+      if (old < 1) {
+        d.createObjectStore('songs', { keyPath: 'id' })
+        d.createObjectStore('recordings', { keyPath: 'id' })
+        d.createObjectStore('audio')
+        d.createObjectStore('listenings')
+      }
+      if (old < 2) {
+        // In the same transaction: if the database fails here, it stays as 0.4.0 left it. A song that cannot be
+        // understood is left out, but stays in `songs`.
+        const [songs, scraps] = [d.createObjectStore('songs2', { keyPath: 'id' }), d.createObjectStore('scraps', { keyPath: 'id' })]
+        for (const before of await tx.objectStore('songs').getAll()) {
+          try {
+            const after = convertSong(before)
+            void songs.put(after.song)
+            for (const scrap of after.scraps) void scraps.put(scrap)
+          } catch (e) {
+            console.error('A song from before could not be converted', before?.id, e)
+          }
+        }
+      }
+    },
+  }).then(resolve, reject)
+})
 
 /** Asks the browser not to clear our storage when the disk runs low. */
 export async function keepStorage(): Promise<void> {
@@ -33,11 +71,29 @@ export async function keepStorage(): Promise<void> {
 }
 
 export async function loadSongs(): Promise<Song[]> {
-  return (await (await db()).getAll('songs')).sort((a, b) => b.updatedAt - a.updatedAt)
+  return (await (await db()).getAll('songs2')).sort((a, b) => b.updatedAt - a.updatedAt)
 }
 
 export async function saveSong(song: Song): Promise<void> {
-  await (await db()).put('songs', song)
+  await (await db()).put('songs2', song)
+}
+
+/** The song only. Its scraps are left where they are. */
+export async function removeSong(id: Id): Promise<void> {
+  await (await db()).delete('songs2', id)
+}
+
+export async function loadScraps(): Promise<Scrap[]> {
+  return (await db()).getAll('scraps')
+}
+
+export async function saveScrap({ loose: _, ...scrap }: Scrap): Promise<void> {
+  await (await db()).put('scraps', scrap)
+}
+
+/** The scrap only. Its recordings are left, and are loose unless another scrap has them. */
+export async function removeScrap(id: Id): Promise<void> {
+  await (await db()).delete('scraps', id)
 }
 
 export async function saveRecording({ pcm, ...info }: Recording): Promise<void> {
@@ -55,15 +111,10 @@ export async function allRecordings(): Promise<RecordingInfo[]> {
   return (await db()).getAll('recordings')
 }
 
-/** The song only. Its recordings are left, and are loose unless another song has them. */
-export async function removeSong(id: Id): Promise<void> {
-  await (await db()).delete('songs', id)
-}
-
-/** Recordings that belong to no song: not filed yet, or left behind when a version was removed. */
-export async function looseRecordings(songs: Song[]): Promise<RecordingInfo[]> {
-  const used = recordingsUsed(songs)
-  return (await (await db()).getAll('recordings')).filter((r) => !used.has(r.id)).sort((a, b) => b.createdAt - a.createdAt)
+/** Recordings that belong to no scrap: not filed yet, or left behind when a version was removed. */
+export async function looseRecordings(scraps: Scrap[]): Promise<RecordingInfo[]> {
+  const used = recordingsUsed(scraps)
+  return (await allRecordings()).filter((r) => !used.has(r.id)).sort((a, b) => b.createdAt - a.createdAt)
 }
 
 export async function deleteRecordings(ids: Iterable<Id>): Promise<void> {
@@ -74,11 +125,11 @@ export async function deleteRecordings(ids: Iterable<Id>): Promise<void> {
   await tx.done
 }
 
-/** Deletes a song and whatever audio no other song uses. */
-export async function deleteSong(song: Song): Promise<void> {
-  await (await db()).delete('songs', song.id)
-  const stillUsed = recordingsUsed(await loadSongs())
-  await deleteRecordings([...recordingsUsed([song])].filter((id) => !stillUsed.has(id)))
+/** Deletes a scrap and whatever audio no other scrap uses. */
+export async function deleteScrap(scrap: Scrap): Promise<void> {
+  await removeScrap(scrap.id)
+  const stillUsed = recordingsUsed(await loadScraps())
+  await deleteRecordings([...recordingsUsed([scrap])].filter((id) => !stillUsed.has(id)))
 }
 
 export async function cachedListening(id: Id): Promise<Listening | null> {
@@ -88,4 +139,10 @@ export async function cachedListening(id: Id): Promise<Listening | null> {
 
 export async function cacheListening(id: Id, listening: Listening): Promise<void> {
   await (await db()).put('listenings', { version: LISTENING_VERSION, listening }, id)
+}
+
+/** For tests: the next call opens the database afresh. */
+export function closeDatabase(): void {
+  void opening?.then((d) => d.close())
+  opening = null
 }

@@ -1,25 +1,32 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { toFloat } from '../core/dsp/wav'
-  import { addPart, addTake, newSong, PART_NAMES, type Id, type PartKind, type Song } from '../core/model'
+  import { addTake, KIND_NAMES, newScrap, newSong, type Id, type ScrapKind } from '../core/model'
   import { deleteRecordings, loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop } from '../platform/player'
-  import { attempt, book, changed, refresh, save, when } from './store.svelte'
+  import { attempt, book, changed, refresh, save, songOf, title, when } from './store.svelte'
 
-  let { recordingId, songId, onclose }: { recordingId: Id; songId: Id | null; onclose: () => void } = $props()
+  /** `songId` and `scrapId` say where it was recorded, which is the likely place for it. */
+  let { recordingId, songId, scrapId, onclose }: { recordingId: Id; songId: Id | null; scrapId: Id | null; onclose: () => void } = $props()
 
-  // Only the starting choice; the user changes it from here.
+  // Only the starting choices; the user changes them from here.
   // svelte-ignore state_referenced_locally
-  let target = $state<Id>(songId ?? '')
-  let kind = $state<PartKind>('tune')
-  let partId = $state<Id>('')
-  let title = $state(`Idea, ${when(Date.now())}`)
+  const from = book.scraps.find((s) => s.id === scrapId && !s.loose)
+  let kind = $state<ScrapKind>(from?.kind ?? 'tune')
+  /** '' for among the ideas, 'new' for a new song, or a song's id. */
+  // svelte-ignore state_referenced_locally
+  let place = $state<string>(from ? (songOf(from)?.id ?? '') : (songId ?? ''))
+  let into = $state<Id>(from?.id ?? '')
+  let name = $state('')
+  let songTitle = $state(`Song, ${when(Date.now())}`)
   let playing = $state(false)
   let dialog: HTMLDialogElement
 
-  const song = $derived(book.songs.find((s) => s.id === target))
-  const matching = $derived(song?.parts.filter((p) => p.kind === kind) ?? [])
+  /** Ideas of the same kind in the chosen place, which this could be another take of. */
+  const matching = $derived(
+    place === 'new' ? [] : book.scraps.filter((s) => !s.loose && s.kind === kind && (place ? s.songId === place : !songOf(s))),
+  )
 
   onMount(() => {
     dialog.showModal()
@@ -37,18 +44,24 @@
   })
 
   const file = () => attempt(async () => {
-    let into: Song
-    if (song) into = song
-    else {
-      book.songs.unshift(newSong(title.trim() || 'Untitled'))
-      into = book.songs[0]
+    const other = matching.find((s) => s.id === into)
+    if (other) {
+      addTake(other, recordingId)
+      await save(other)
+      onclose()
+      location.hash = other.songId && place ? `#/song/${other.songId}` : `#/scrap/${other.id}`
+      return
     }
-    const part = matching.find((p) => p.id === partId)
-    if (part) addTake(into, part, recordingId)
-    else addPart(into, kind, recordingId)
-    await save(into)
+    let songId: Id | null = place || null
+    if (place === 'new') {
+      const song = newSong(songTitle.trim() || 'Untitled')
+      await save(song)
+      songId = song.id
+    }
+    const scrap = newScrap(kind, recordingId, songId, name.trim())
+    await save(scrap)
     onclose()
-    location.hash = `#/song/${into.id}`
+    location.hash = songId ? `#/song/${songId}` : `#/scrap/${scrap.id}`
   })
 
   const discard = () => attempt(async () => {
@@ -70,34 +83,41 @@
     <fieldset>
       <legend>What is it?</legend>
       <div class="row">
-        {#each Object.entries(PART_NAMES) as [k, name] (k)}
-          <button type="button" aria-pressed={kind === k} onclick={() => { kind = k as PartKind; partId = '' }}>{name}</button>
+        {#each Object.entries(KIND_NAMES) as [k, label] (k)}
+          <button type="button" aria-pressed={kind === k} onclick={() => { kind = k as ScrapKind; into = '' }}>{label}</button>
         {/each}
       </div>
     </fieldset>
 
     <label>
-      Song
-      <select bind:value={target} onchange={() => (partId = '')}>
-        <option value="">A new song</option>
-        {#each book.songs as s (s.id)}<option value={s.id}>{s.title}</option>{/each}
+      Put it
+      <select bind:value={place} onchange={() => (into = '')}>
+        <option value="">With my ideas</option>
+        {#each book.songs as s (s.id)}<option value={s.id}>In {s.title}</option>{/each}
+        <option value="new">In a new song</option>
       </select>
     </label>
 
-    {#if !song}
-      <label>Title <input class="field" bind:value={title} onfocus={(e) => e.currentTarget.select()} /></label>
-    {:else if matching.length}
+    {#if place === 'new'}
+      <label>Song title <input class="field" bind:value={songTitle} onfocus={(e) => e.currentTarget.select()} /></label>
+    {/if}
+
+    {#if matching.length}
       <label>
         Add it as
-        <select bind:value={partId}>
-          <option value="">A new part</option>
-          {#each matching as p (p.id)}<option value={p.id}>Another version of {p.name}</option>{/each}
+        <select bind:value={into}>
+          <option value="">A new idea</option>
+          {#each matching as s (s.id)}<option value={s.id}>Another take of {title(s)}</option>{/each}
         </select>
       </label>
     {/if}
 
+    {#if !into}
+      <label>Name <input class="field" bind:value={name} placeholder="{KIND_NAMES[kind]}, {when(Date.now())}" /></label>
+    {/if}
+
     <div class="row">
-      <button class="primary grow">{song ? 'Add to song' : 'Start the song'}</button>
+      <button class="primary grow">Keep it</button>
       <button type="button" onclick={() => dialog.close()}>Later</button>
       <button type="button" class="quiet danger" onclick={discard}>Delete</button>
     </div>
