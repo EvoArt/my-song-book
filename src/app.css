@@ -30,6 +30,8 @@ h1 { font-size: 2rem; }
 h2 { font-size: 1.35rem; }
 a { color: var(--accent); }
 button, select, input, textarea { font: inherit; color: inherit; }
+/* Sliders and checkboxes draw themselves in the browser's blue otherwise. */
+input { accent-color: var(--accent); }
 button, select, .field {
   min-height: 40px;
   max-width: 100%;

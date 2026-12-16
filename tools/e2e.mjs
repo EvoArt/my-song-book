@@ -135,7 +135,9 @@ try {
   assert.equal(await page.getByLabel('Speed', { exact: true }).textContent(), '90%')
   await page.getByText(/Heard at 10\d bpm, played at 9\d/).waitFor()
   await page.getByText('The recording plays 2 semitones higher, slower.').waitFor()
-  await page.locator('.cursor').waitFor({ timeout: 15000 })
+  // The cursor is a sliver 0.01 beats wide, so it is absent for a frame between notes, the more so once it is
+  // slowed. Wait for it to be drawn at all rather than for one instant of it.
+  await page.waitForFunction(() => !!document.querySelector('.cursor'), null, { timeout: 15000, polling: 50 })
   assert.equal(await page.getByRole('button', { name: 'Stop' }).count(), 1, 'it went on playing')
   await audible(page)
   await page.screenshot({ path: resolve(out, 'shifted.png') })
