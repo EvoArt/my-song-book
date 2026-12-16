@@ -32,20 +32,22 @@ export interface Source {
   traits: Traits
 }
 
+/** `sources` goes by piece. */
 export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number): Promise<Float32Array<ArrayBuffer>> {
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
-    const { recordingId, peak, voice, traits } = sources.get(p.piece.scrapId)!
+    const { recordingId, peak, voice, traits } = sources.get(p.piece.id)!
     const key = [recordingId, p.shift.semitones, p.shift.rate, voice, traits.from, traits.to, sampleRate].join()
     const job = kept.get(key) ?? ready.get(key) ?? prepare(recordingId, traits, p, voice, sampleRate)
     kept.set(key, job)
     const { samples, from } = await job
-    return { samples, at: p.zero + from / p.shift.rate, gain: p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1)) }
+    const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
+    return p.passes.map((zero) => ({ samples, at: zero + from / p.shift.rate, gain }))
   })
   // One that fails is not kept, or it could never be tried again.
   for (const [key, job] of kept) job.catch(() => ready.delete(key))
   ready = kept
-  return mixDown(await Promise.all(parts), sampleRate)
+  return mixDown((await Promise.all(parts)).flat(), sampleRate)
 }
 
 async function prepare(id: Id, traits: Traits, { shift }: Placed, voice: boolean, sampleRate: number): Promise<Part> {

@@ -1,11 +1,12 @@
 /** When to sync, and what to say about it. The syncing itself is in `core/sync.ts`. */
 
+import type { Arrangement } from '../core/arrangement'
 import type { Scrap, Song } from '../core/model'
 import { sync, SyncStopped, type Folder, type Local } from '../core/sync'
 import { allRecordings, deleteRecordings, loadRecording, saveRecording } from '../platform/db'
 import { chooseFolder, foldersWork, forgetFolder, openFolder, type Chosen } from '../platform/folder'
 import { memory } from '../platform/memory'
-import { book, onChanged, refresh, swapScrap, swapSong } from './store.svelte'
+import { book, onChanged, refresh, swapArrangement, swapScrap, swapSong } from './store.svelte'
 
 const NAME = 'sync-folder'
 const HEARD = 'sync-heard'
@@ -123,10 +124,12 @@ async function work(folder: Folder): Promise<void> {
 const local: Local = {
   songs: () => $state.snapshot(book.songs) as Song[],
   scraps: () => $state.snapshot(book.scraps.filter((s) => !s.loose)) as Scrap[],
+  arrangements: () => $state.snapshot(book.arrangements) as Arrangement[],
   recordings: allRecordings,
   loadRecording,
   saveRecording,
   deleteRecording: (id) => deleteRecordings([id]),
   swapSong,
   swapScrap,
+  swapArrangement,
 }

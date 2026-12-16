@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import { combine, commit, convertLedger, emptyLedger, scrapFrom, songFrom, type Ledger } from '../src/core/ledger'
+import { newArrangement, type Arrangement } from '../src/core/arrangement'
+import { arrangementFrom, combine, commit, convertLedger, emptyLedger, partArrangement, scrapFrom, songFrom, type Ledger } from '../src/core/ledger'
 import { addTake, copyScrap, copyVersion, newScrap, newSong, recordingsUsed, removeVersion, type Id, type Recording, type Scrap, type Song } from '../src/core/model'
 import { sync, type Outcome } from '../src/core/sync'
+import { newPiece } from '../src/core/trial'
 import { Carrier, Device, OldDevice, SyncStopped } from './support/folders'
 import { combine as oldCombine, commit as oldCommit, emptyLedger as oldEmpty, songFrom as oldSongFrom } from './support/v0.4.0/ledger'
 import * as old from './support/v0.4.0/model'
@@ -57,8 +59,16 @@ async function shared(...takes: Id[]) {
 const view = (d: Device) => ({
   songs: d.songs().sort((a, b) => (a.id < b.id ? -1 : 1)),
   scraps: d.scraps().sort((a, b) => (a.id < b.id ? -1 : 1)),
+  arrangements: d.arrangements().sort((a, b) => (a.id < b.id ? -1 : 1)),
   audio: [...d.audio.keys()].sort(),
 })
+
+/** An arrangement of these scraps, kept on a device. */
+function arrange(d: Device, songId: Id | null, ...scrapIds: Id[]): Arrangement {
+  const made = newArrangement({ pieces: scrapIds.map((id, i) => newPiece(`p${i}`, id)), leadId: null }, 'Find', songId, ++clock)
+  d.arrangementList.push(made)
+  return made
+}
 
 describe('sync', () => {
   test('a song, its scrap, an idea and a loose take reach the other device with their audio', async () => {
@@ -208,6 +218,41 @@ describe('sync', () => {
     for (const d of [phone, laptop]) expect([d.scrapList.length, d.audio.size, [...d.disk.keys()].filter((n) => n.endsWith('.wav')).length]).toEqual([1, 1, 1])
   })
 
+  test('an arrangement reaches the other device, changes there, and goes when deleted, leaving its scraps', async () => {
+    const { phone, laptop, settle, p } = await shared('r1')
+    arrange(phone, phone.songList[0].id, p().id)
+    await settle()
+    expect(laptop.arrangementList).toEqual(phone.arrangementList)
+    Object.assign(laptop.arrangementList[0].layout.pieces[0], { role: 'Chorus', times: 0 })
+    touch(laptop.arrangementList[0])
+    await settle()
+    expect(phone.arrangementList[0].layout.pieces[0]).toMatchObject({ role: 'Chorus', times: 0 })
+    phone.forgetSong(phone.songList[0].id, ++clock)
+    await settle()
+    for (const d of [phone, laptop]) expect(d.arrangementList.map((a) => a.songId)).toEqual([null])
+    laptop.arrangementList = []
+    await settle()
+    for (const d of [phone, laptop]) expect([d.arrangementList.length, d.scrapList.length]).toEqual([0, 1])
+  })
+
+  test('an arrangement changed on both while apart becomes two, whole, and the second can be deleted for good', async () => {
+    const { phone, laptop, settle, p } = await shared('r1')
+    arrange(phone, null, p().id)
+    await settle()
+    phone.arrangementList[0].layout.pieces[0].semitones = 2
+    touch(phone.arrangementList[0])
+    laptop.arrangementList[0].layout.pieces.push(newPiece('more', p().id))
+    laptop.arrangementList[0].name = 'Better'
+    touch(laptop.arrangementList[0])
+    await settle()
+    expect(view(phone)).toEqual(view(laptop))
+    const found = phone.arrangements().map((a) => [a.name, a.layout.pieces.map((x) => x.semitones)]).sort((a, b) => a[0].length - b[0].length)
+    expect(found).toEqual([['Better', [0, 0]], ['Better (other device)', [2]]])
+    phone.arrangementList = phone.arrangementList.filter((a) => a.name === 'Better')
+    await settle()
+    for (const d of [phone, laptop]) expect(d.arrangementList.map((a) => a.name)).toEqual(['Better'])
+  })
+
   test('a deleted loose take goes everywhere, unless the other device has made an idea of it', async () => {
     const { phone, laptop, settle } = setup()
     for (const id of ['a', 'b']) phone.audio.set(id, recording(id))
@@ -272,6 +317,26 @@ test('fields from a newer app survive', () => {
   Object.assign(scrap.versions[0], { shade: 'dark' })
   expect(songFrom(commit(emptyLedger(song.id, 'song'), song, 'a'))).toEqual(song)
   expect(scrapFrom(commit(emptyLedger(scrap.id, 'scrap'), scrap, 'a'))).toEqual(scrap)
+  const arrangement = { ...newArrangement({ pieces: [{ ...newPiece('p', scrap.id), glow: 1 } as never], leadId: null }, 'x', song.id), hue: 3 } as Arrangement
+  expect(arrangementFrom(commit(emptyLedger(arrangement.id, 'arrangement'), arrangement, 'a'))).toEqual(arrangement)
+})
+
+test('an arrangement three devices changed at once is parted the same way on each', () => {
+  const made = newArrangement({ pieces: [newPiece('p', 's')], leadId: null }, '', null, ++clock)
+  const base = commit(emptyLedger(made.id, 'arrangement'), made, 'a')
+  const edit = (device: string, semitones: number) => {
+    const a = structuredClone(made)
+    a.layout.pieces[0].semitones = semitones
+    touch(a)
+    return commit(base, a, device)
+  }
+  const [a, b, c] = [edit('a', 1), edit('b', 2), edit('c', 3)]
+  const parted = [[a, b, c], [c, a, b]].map((list) => partArrangement(list.reduce(combine)))
+  expect(parted[1]).toEqual(parted[0])
+  expect(arrangementFrom(parted[0].ledger)!.layout.pieces[0].semitones).toBe(3)
+  expect(parted[0].others.map((o) => o.layout.pieces[0].semitones).sort()).toEqual([1, 2])
+  // The one that has settled it does not have it opened again by one that has not.
+  expect(partArrangement(combine(parted[0].ledger, [a, b, c].reduce(combine))).others).toEqual([])
 })
 
 test('ledgers combine to the same thing in any order and any number of times', () => {
@@ -426,6 +491,8 @@ test('random work on three devices, some starting on 0.4.0, with everything goin
     const carrier = new Carrier(devices)
     const made = new Set<Id>()
     const deletedByUser = new Set<Id>()
+    /** Layouts nobody has changed into another or deleted, by a number each is given. */
+    const layouts = new Set<number>()
     const trouble = () => {
       if (random() < 0.03) throw new SyncStopped('the folder has gone')
       if (random() < 0.03) throw new Error('one file failed')
@@ -442,7 +509,23 @@ test('random work on three devices, some starting on 0.4.0, with everything goin
       const i = Math.floor(random() * devices.length)
       const d = devices[i]
       const what = random()
-      if (what < 0.25) await go(d).catch(() => {})
+      if (d instanceof Device && random() < 0.12) {
+        const kept = d.arrangementList.length ? pick(d.arrangementList) : null
+        const to = random()
+        if (!kept || to < 0.35) {
+          arrange(d, d.songList.length && random() < 0.5 ? pick(d.songList).id : null, 'some scrap').layout.pieces[0].semitones = step
+          layouts.add(step)
+        } else if (to < 0.8) {
+          layouts.delete(kept.layout.pieces[0].semitones)
+          kept.layout.pieces[0].semitones = step
+          touch(kept)
+          layouts.add(step)
+        } else if (to < 0.9) (kept.name = `a${step}`), touch(kept)
+        else {
+          layouts.delete(kept.layout.pieces[0].semitones)
+          d.arrangementList = d.arrangementList.filter((a) => a !== kept)
+        }
+      } else if (what < 0.25) await go(d).catch(() => {})
       else if (what < 0.42) carrier.pass(random)
       else if (d instanceof OldDevice) {
         // Updated sooner or later.
@@ -513,7 +596,9 @@ test('random work on three devices, some starting on 0.4.0, with everything goin
       // Not quite never: somebody may delete something where its audio is, while another device that only has the
       // scrap so far goes on with it.
       for (const id of recordingsUsed(d.scrapList)) expect(d.audio.has(id) || deletedByUser.has(id), `seed ${seed}: ${id} is used but missing`).toBe(true)
+      const found = d.arrangementList.map((a) => a.layout.pieces[0].semitones)
+      for (const n of layouts) expect(found, `seed ${seed}: arrangement ${n} was lost`).toContain(n)
       for (const id of made) if (!deletedByUser.has(id)) expect(d.audio.has(id), `seed ${seed}: ${id} was lost`).toBe(true)
     }
   }
-}, 600_000)
+}, Math.max(600_000, SEEDS * 500))

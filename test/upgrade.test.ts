@@ -2,7 +2,8 @@
 
 import 'fake-indexeddb/auto'
 import { expect, test } from 'vitest'
-import { allRecordings, loadScraps, loadSongs, looseRecordings } from '../src/platform/db'
+import { newScrap, newSong } from '../src/core/model'
+import { allRecordings, closeDatabase, loadArrangements, loadScraps, loadSongs, looseRecordings } from '../src/platform/db'
 import * as before from './support/v0.4.0/db'
 import * as old from './support/v0.4.0/model'
 
@@ -32,7 +33,27 @@ test('songs made by 0.4.0 are there after the update, as scraps, and nothing is 
   // The songs as they were are still there, untouched, in case the conversion went wrong.
   const { openDB } = await import('idb')
   const raw = await openDB('my-song-book')
-  expect(raw.version).toBe(2)
+  expect(raw.version).toBe(3)
   expect((await raw.getAll('songs')).map((s) => s.parts.length).sort()).toEqual([0, 2])
   raw.close()
+})
+
+test('songs and scraps from 0.6.1 are there after the update, beside room for arrangements', async () => {
+  const { deleteDB, openDB } = await import('idb')
+  closeDatabase()
+  await deleteDB('my-song-book')
+  const song = newSong('From 0.6.1')
+  const scrap = newScrap('tune', 'r1', song.id)
+  const raw = await openDB('my-song-book', 2, {
+    upgrade(d) {
+      for (const name of ['songs', 'songs2', 'scraps', 'recordings']) d.createObjectStore(name, { keyPath: 'id' })
+      for (const name of ['audio', 'listenings']) d.createObjectStore(name)
+    },
+  })
+  await raw.put('songs2', song)
+  await raw.put('scraps', scrap)
+  raw.close()
+  expect(await loadSongs()).toEqual([song])
+  expect(await loadScraps()).toEqual([scrap])
+  expect(await loadArrangements()).toEqual([])
 })

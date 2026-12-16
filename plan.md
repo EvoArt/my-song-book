@@ -59,6 +59,7 @@ can be shown and clicked like a folder. A song is the one place that works like 
 
 ```
 Song      title
+Arrangement   name; the song it is with, or none; pieces, each a scrap, a take of it, what it is here, and its fit
 Scrap     name, words, tags, kind; the song it is in, or none; knows which version is active
  └ Version     a recording + edits (key, transpose, metre, tempo hint, bar shift, corrected tune, chords …)
     └ Recording    the raw audio. Immutable. Several versions, and several scraps, may share one.
@@ -134,12 +135,12 @@ agree about anything. These three come before what is left of M2, and in this or
 - [x] The app offers a fit: key, speed, and where one starts against the other. Every bit of it can be nudged by hand or
       switched off
 - [x] Key and tempo of a strum, as far as a fit needs them. The full chord chart can come later
-- [ ] Repeat a short one, so that a two-bar riff can go round under a whole tune
+- [x] Repeat a short one, so that a two-bar riff can go round under a whole tune (0.7.0, not yet tried by a person)
 
 **C. Keeping what works**
 
-- [ ] Keep an arrangement beside others, and say what a scrap is in it: verse, chorus, bridge. The same scrap may be
-      the chorus in one and the bridge in another
+- [x] Keep an arrangement beside others, and say what a scrap is in it: verse, chorus, bridge. The same scrap may be
+      the chorus in one and the bridge in another. Synced, and in song files (0.7.0, not yet tried by a person)
 - [ ] Old ideas brought up again now and then
 
 ### M3: timing and tuning of the audio itself

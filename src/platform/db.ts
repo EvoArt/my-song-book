@@ -1,6 +1,7 @@
 /** Storage on this device. Audio is kept apart from its description so that lists do not load it. */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import type { Arrangement } from '../core/arrangement'
 import { convertSong, type SongV1 } from '../core/legacy'
 import { recordingsUsed, type Id, type Recording, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import type { Listening } from '../core/transcribe'
@@ -16,6 +17,7 @@ interface Schema extends DBSchema {
   songs: { key: Id; value: SongV1 }
   songs2: { key: Id; value: Song }
   scraps: { key: Id; value: Scrap }
+  arrangements: { key: Id; value: Arrangement }
   recordings: { key: Id; value: RecordingInfo }
   audio: { key: Id; value: Int16Array<ArrayBuffer> }
   listenings: { key: Id; value: { version: number; listening: Listening } }
@@ -33,7 +35,7 @@ function db(): Promise<IDBPDatabase<Schema>> {
 const open = () => new Promise<IDBPDatabase<Schema>>((resolve, reject) => {
   // A tab still running an older version holds the database at its old shape until it is closed.
   const blocked = () => reject(new Error('My Song Book is open in another tab or window, from before it was updated. Close that one, then reload this.'))
-  openDB<Schema>('my-song-book', 2, {
+  openDB<Schema>('my-song-book', 3, {
     blocked,
     // A newer version wants to change the database: let it, and open it again when next needed.
     blocking() {
@@ -61,6 +63,7 @@ const open = () => new Promise<IDBPDatabase<Schema>>((resolve, reject) => {
           }
         }
       }
+      if (old < 3) d.createObjectStore('arrangements', { keyPath: 'id' })
     },
   }).then(resolve, reject)
 })
@@ -94,6 +97,19 @@ export async function saveScrap({ loose: _, ...scrap }: Scrap): Promise<void> {
 /** The scrap only. Its recordings are left, and are loose unless another scrap has them. */
 export async function removeScrap(id: Id): Promise<void> {
   await (await db()).delete('scraps', id)
+}
+
+export async function loadArrangements(): Promise<Arrangement[]> {
+  return (await (await db()).getAll('arrangements')).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+export async function saveArrangement(arrangement: Arrangement): Promise<void> {
+  await (await db()).put('arrangements', arrangement)
+}
+
+/** The arrangement only. The scraps in it are left. */
+export async function removeArrangement(id: Id): Promise<void> {
+  await (await db()).delete('arrangements', id)
 }
 
 export async function saveRecording({ pcm, ...info }: Recording): Promise<void> {

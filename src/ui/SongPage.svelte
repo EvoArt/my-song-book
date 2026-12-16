@@ -4,8 +4,10 @@
   import { stop } from '../platform/player'
   import { isApp } from '../platform/native'
   import { giveSong } from '../platform/songfile'
+  import type { Arrangement } from '../core/arrangement'
+  import Arrangements from './Arrangements.svelte'
   import ScrapCard from './ScrapCard.svelte'
-  import { attempt, book, forgetSong, save, scrapsIn, songOf, title } from './store.svelte'
+  import { arrangementsIn, attempt, book, forgetSong, save, scrapsIn, songOf, title } from './store.svelte'
   import { tryThese } from './trial.svelte'
 
   let { song, onrecord }: { song: Song; onrecord: () => void } = $props()
@@ -16,7 +18,14 @@
   /** Ideas that could be glued in: those in no song. */
   const ideas = $derived(book.scraps.filter((s) => !songOf(s)).sort((a, b) => b.updatedAt - a.updatedAt))
 
-  const exportSong = () => attempt(() => giveSong($state.snapshot(song) as Song, $state.snapshot(scraps) as Scrap[]))
+  const arrangements = $derived(arrangementsIn(song.id))
+
+  const exportSong = () => attempt(() => {
+    // An arrangement may use scraps from elsewhere, and is no good without them.
+    const used = new Set(arrangements.flatMap((a) => a.layout.pieces.map((p) => p.scrapId)))
+    const going = book.scraps.filter((s) => s.songId === song.id || used.has(s.id))
+    return giveSong($state.snapshot(song) as Song, $state.snapshot(going) as Scrap[], $state.snapshot(arrangements) as Arrangement[])
+  })
 
   const glue = (id: string) => attempt(async () => {
     const scrap = book.scraps.find((s) => s.id === id)
@@ -26,7 +35,7 @@
   })
 
   const remove = () => attempt(async () => {
-    if (!confirm(`Delete the song “${song.title}”? Its ideas are kept, and go back among the others.`)) return
+    if (!confirm(`Delete the song “${song.title}”? Its ideas${arrangements.length ? ' and arrangements' : ''} are kept, and go back among the others.`)) return
     await forgetSong(song)
     location.hash = ''
   })
@@ -38,6 +47,13 @@
     <input class="detail-title grow" aria-label="Song title" bind:value={song.title} onchange={() => attempt(() => save(song))} />
     <button class="detail-rec" onclick={onrecord}><span class="record-dot"></span>Record</button>
   </header>
+
+  {#if arrangements.length}
+    <section aria-label="Arrangements">
+      <h2>Arrangements</h2>
+      <Arrangements list={arrangements} />
+    </section>
+  {/if}
 
   {#each scraps as scrap (scrap.id)}
     <ScrapCard {scrap} linked />
@@ -60,5 +76,6 @@
 </main>
 
 <style>
+  section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
   select { justify-self: start; max-width: 100%; }
 </style>

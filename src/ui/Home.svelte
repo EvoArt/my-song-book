@@ -1,6 +1,7 @@
 <script lang="ts">
   import { activeVersion, KIND_NAMES, type Scrap } from '../core/model'
   import { importSong } from '../platform/songfile'
+  import Arrangements from './Arrangements.svelte'
   import { attempt, book, changed, clock, hearScrap, heard, refresh, scrapsIn, songOf, title, when } from './store.svelte'
   import SyncBar from './SyncBar.svelte'
   import TapeDeck from './TapeDeck.svelte'
@@ -142,6 +143,13 @@
           <p class="empty muted">No songs yet. Glue an idea into one when it is ready.</p>
         {/if}
       </section>
+
+      {#if book.arrangements.length}
+        <section aria-labelledby="arrangements-heading">
+          <h2 id="arrangements-heading">Arrangements</h2>
+          <Arrangements list={[...book.arrangements].sort((a, b) => b.createdAt - a.createdAt)} placed />
+        </section>
+      {/if}
     </div>
   </div>
 

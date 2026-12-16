@@ -1,27 +1,31 @@
 /**
  * The trial on the bench. It changes no scrap and is never synced, but it is remembered on this device, so that coming
- * back from another page, or from another app, does not lose a good find.
+ * back from another page, or from another app, does not lose a good find. Keeping it makes an arrangement, which is
+ * synced. What is done on the bench after that changes the arrangement only when the user says to keep it.
  */
 
-import { newId, type Id, type Scrap } from '../core/model'
-import { newPiece, type Piece, type Trial } from '../core/trial'
+import { newArrangement, pinned, type Arrangement } from '../core/arrangement'
+import { activeVersion, newId, type Id, type Scrap } from '../core/model'
+import { same } from '../core/same'
+import { newPiece, whole, type Trial } from '../core/trial'
+import { book, save } from './store.svelte'
 
 interface Bench extends Trial {
   /** Whether a scrap added now is fitted to the rest. */
   fitted: boolean
+  /** The arrangement this is, if it has been kept, and how that was when it was last the same as what is here. */
+  keptId: Id | null
+  kept: Trial | null
 }
 
 const PLACE = 'trial'
 const STEPS = 50
-const empty = (): Bench => ({ pieces: [], leadId: null, fitted: false })
+const empty = (): Bench => ({ pieces: [], leadId: null, fitted: false, keptId: null, kept: null })
 
 function remembered(): Bench {
   try {
     const kept = JSON.parse(localStorage.getItem(PLACE) ?? 'null')
-    if (Array.isArray(kept?.pieces)) {
-      const pieces = kept.pieces.map((p: Piece) => ({ ...newPiece(p.id, p.scrapId), ...p }))
-      return { pieces, leadId: kept.leadId ?? null, fitted: !!kept.fitted }
-    }
+    if (Array.isArray(kept?.pieces)) return { ...whole(kept), fitted: !!kept.fitted, keptId: kept.keptId ?? null, kept: kept.kept ?? null }
   } catch {
     // Unreadable or not allowed: start afresh.
   }
@@ -56,7 +60,52 @@ function remember(): void {
 export const add = (scrapId: Id) => change((b) => void b.pieces.push(newPiece(newId(), scrapId, b.fitted)))
 
 /** Starts afresh with these. What was there can be had back with undo. */
-export const tryThese = (scraps: Scrap[]) => change((b) => Object.assign(b, { pieces: scraps.map((s) => newPiece(newId(), s.id, b.fitted)), leadId: null }))
+export const tryThese = (scraps: Scrap[]) => change((b) => Object.assign(b, { pieces: scraps.map((s) => newPiece(newId(), s.id, b.fitted)), leadId: null, keptId: null, kept: null }))
+
+export const clear = () => change((b) => Object.assign(b, empty()))
+
+const copy = <T>(x: T): T => $state.snapshot(x) as T
+const layout = (): Trial => copy({ pieces: bench.now.pieces, leadId: bench.now.leadId })
+
+/** Puts a kept one on the bench. Undo brings back what was there. */
+export function open(a: Arrangement): void {
+  const kept = whole(copy(a.layout))
+  change((b) => Object.assign(b, { ...copy(kept), fitted: kept.pieces.some((p) => p.fit.key || p.fit.speed || p.fit.start), keptId: a.id, kept }))
+}
+
+/** The arrangement on the bench, if it is one that is still kept. */
+export const keptOne = (): Arrangement | undefined => (bench.now.keptId ? book.arrangements.find((a) => a.id === bench.now.keptId) : undefined)
+
+/**
+ * How the bench stands to the arrangement it came from: `same`, `changed` here, changed elsewhere and not here (`older`),
+ * or both (`apart`).
+ */
+export function standing(a: Arrangement): 'same' | 'changed' | 'older' | 'apart' {
+  const [here, there] = [layout(), whole(copy(a.layout))]
+  if (same(here, there)) return 'same'
+  if (same(there, bench.now.kept)) return 'changed'
+  return same(here, bench.now.kept) ? 'older' : 'apart'
+}
+
+/** Keeps what is on the bench: in `into`, or as a new one. */
+export async function keep(into: Arrangement | null, name = '', songId: Id | null = null): Promise<void> {
+  const find = (id: Id) => book.scraps.find((s) => s.id === id)
+  const kept = pinned(layout(), (p) => {
+    const scrap = find(p.scrapId)
+    return scrap ? activeVersion(scrap).id : null
+  })
+  // A take not filed yet becomes an idea, as it may otherwise be filed under another id and go missing from this.
+  for (const id of new Set(kept.pieces.map((p) => p.scrapId))) {
+    const scrap = find(id)
+    if (scrap?.loose) await save(scrap)
+  }
+  const arrangement = into ?? newArrangement(kept, name.trim(), songId)
+  arrangement.layout = kept
+  // Not a step to undo: nothing anybody can hear has changed.
+  Object.assign(bench.now, { ...structuredClone(kept), keptId: arrangement.id, kept: structuredClone(kept) })
+  remember()
+  await save(arrangement)
+}
 
 export function tryWith(scrap: Scrap): void {
   if (!bench.now.pieces.some((p) => p.scrapId === scrap.id)) add(scrap.id)

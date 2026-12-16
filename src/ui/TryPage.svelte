@@ -1,25 +1,32 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
-  import { activeVersion, type Id, type Scrap } from '../core/model'
+  import { ROLES } from '../core/arrangement'
+  import { activeVersion, type Id, type Scrap, type Version } from '../core/model'
   import { keyName } from '../core/music/key'
   import type { Listening } from '../core/transcribe'
-  import { carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed } from '../core/trial'
+  import { AS_NEEDED, carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed, type Traits } from '../core/trial'
   import { listenTo } from '../platform/listener'
   import { mixTrial, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
-  import { attempt, book, clock, songOf, title } from './store.svelte'
-  import { add, bench, change, fitAll, undo, unfit } from './trial.svelte'
+  import Arrangements from './Arrangements.svelte'
+  import { arrangementTitle, attempt, book, clock, forgetArrangement, save, songOf, title } from './store.svelte'
+  import { add, bench, change, clear, fitAll, keep, keptOne, open, standing, undo, unfit } from './trial.svelte'
 
   const scrapOf = (id: Id): Scrap | undefined => book.scraps.find((s) => s.id === id)
   const pieces = $derived(bench.now.pieces.filter((p) => scrapOf(p.scrapId)))
+  /** The take a piece plays: the one it says, or whichever is in use. */
+  const takeOf = (p: Piece): Version => {
+    const scrap = scrapOf(p.scrapId)!
+    return scrap.versions.find((v) => v.id === p.versionId) ?? activeVersion(scrap)
+  }
   const leadId = $derived((pieces.find((p) => p.id === bench.now.leadId) ?? pieces[0])?.id)
 
   /** What was heard in each recording, or what is wrong with it. */
   const heard = new SvelteMap<Id, Listening | string>()
   $effect(() => {
     void book.arrivals
-    const wanted = new Set(pieces.map((p) => activeVersion(scrapOf(p.scrapId)!).recordingId))
+    const wanted = new Set(pieces.map((p) => takeOf(p).recordingId))
     untrack(() => {
       for (const id of wanted) {
         if (typeof heard.get(id) === 'object') continue
@@ -27,17 +34,20 @@
       }
     })
   })
-  const heardOf = (p: Piece) => heard.get(activeVersion(scrapOf(p.scrapId)!).recordingId)
+  const heardOf = (p: Piece) => heard.get(takeOf(p).recordingId)
 
   const sources = $derived.by(() => {
     const out = new Map<Id, Source>()
+    const known = new Map<Id, Traits>()
     for (const p of pieces) {
       const scrap = scrapOf(p.scrapId)!
-      const { recordingId, edits } = activeVersion(scrap)
+      const { id, recordingId, edits } = takeOf(p)
       const listening = heard.get(recordingId)
       const info = book.recordings[recordingId]
-      if (typeof listening !== 'object' || !info || out.has(scrap.id)) continue
-      out.set(scrap.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits: traitsOf(scrap.kind, edits, listening) })
+      if (typeof listening !== 'object' || !info) continue
+      const traits = known.get(id) ?? traitsOf(scrap.kind, edits, listening)
+      known.set(id, traits)
+      out.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits })
     }
     return out
   })
@@ -74,7 +84,7 @@
   const sound = (from: () => number) => attempt(async () => {
     const mine = ++turn
     const laid = placed
-    const sampleRate = book.recordings[sources.get(laid[0].piece.scrapId)!.recordingId].sampleRate
+    const sampleRate = book.recordings[sources.get(laid[0].piece.id)!.recordingId].sampleRate
     busy = true
     try {
       const samples = await mixTrial(laid, sources, sampleRate)
@@ -103,13 +113,16 @@
     stop()
   }
 
-  // Anything changed while it plays is heard at once, from the same place in the music.
-  let last: Placed[] = []
+  // Anything changed while it plays is heard at once, from the same place in the music. What a piece is called, or that
+  // it now says which take it plays, is nothing to hear.
+  const sounds = (all: Placed[]) => JSON.stringify(all.map((p) => [sources.get(p.piece.id)?.recordingId, p]), (k, v) => (k === 'role' || k === 'versionId' ? undefined : v))
+  let last = '[]'
   $effect(() => {
     const next = placed
     untrack(() => {
-      if (JSON.stringify(next) === JSON.stringify(last)) return
-      last = next
+      const now = sounds(next)
+      if (now === last) return
+      last = now
       if (!playing && !busy) return
       if (!next.length) return halt()
       const was = playing
@@ -128,6 +141,47 @@
   })
   const remove = (p: Piece) => change((b) => void (b.pieces = b.pieces.filter((x) => x.id !== p.id)))
 
+  /** Whether there is something it plays with that says when to stop. */
+  const hasCompany = (p: Piece) => {
+    const at = pieces.indexOf(p)
+    let from = at
+    while (from > 0 && pieces[from].over) from--
+    let to = at + 1
+    while (pieces[to]?.over) to++
+    return pieces.slice(from, to).some((x) => x !== p && x.times !== AS_NEEDED)
+  }
+  const goRound = (p: Piece) => set(p, { times: p.times !== 1 ? 1 : hasCompany(p) ? AS_NEEDED : 2 })
+  const beatsOf = (n: number) => `${n} beat${n === 1 ? '' : 's'}`
+
+  const kept = $derived(keptOne())
+  const stands = $derived(kept ? standing(kept) : null)
+  let name = $state('')
+  /** Where to keep a new one. Until the user says, with the song that all of it comes from. */
+  let chosenPlace = $state<string | null>(null)
+  const place = $derived.by(() => {
+    if (chosenPlace !== null) return chosenPlace
+    const songs = new Set(pieces.map((p) => songOf(scrapOf(p.scrapId)!)?.id ?? ''))
+    return songs.size === 1 ? [...songs][0] : ''
+  })
+  /** Not here: deleted, or on their way from another device. */
+  const absent = $derived(bench.now.pieces.length - pieces.length)
+  const others = $derived(book.arrangements.filter((a) => a.id !== kept?.id).sort((a, b) => b.createdAt - a.createdAt))
+
+  // Changed on another device and not here: show it as it is now.
+  $effect(() => {
+    if (kept && stands === 'older') untrack(() => open(kept))
+  })
+
+  const keepNew = (called: string, songId: Id | null) => attempt(async () => {
+    await keep(null, called, songId)
+    name = ''
+    chosenPlace = null
+  })
+  const drop = () => attempt(async () => {
+    if (!kept || !confirm(`Delete the arrangement “${arrangementTitle(kept)}”? The ideas in it are kept.`)) return
+    await forgetArrangement(kept)
+  })
+
   const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
   const later = (p: Piece) => {
     const beats = p.beats ? `${signed(p.beats)} beat${Math.abs(p.beats) === 1 ? '' : 's'}` : ''
@@ -141,11 +195,12 @@
     if (l === undefined) return 'Listening…'
     if (typeof l === 'string') return `Cannot be played: ${l}`
     const laid = where.get(p.id)
-    const t = sources.get(p.scrapId)?.traits
+    const t = sources.get(p.id)?.traits
     if (!laid || !t) return ''
     const key = t.key && laid.key ? (keyName(t.key) === keyName(laid.key) ? keyName(t.key) : `${keyName(t.key)} → ${keyName(laid.key)}`) : 'No key'
     const [a, b] = [Math.round((t.tempo ?? 0) * t.own.rate), Math.round(laid.tempo ?? 0)]
-    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}`
+    const round = p.times === 1 ? '' : laid.passes.length === 1 ? ' · once is enough' : ` · ${laid.passes.length} times round`
+    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${round}`
   }
 
   const byName = (a: Scrap, b: Scrap) => title(a).localeCompare(title(b))
@@ -163,10 +218,10 @@
   }
 </script>
 
-<main>
-  <header class="row">
-    <a class="back" href="#/" aria-label="All ideas">←</a>
-    <h1 class="grow">Try together</h1>
+<main class="detail-page">
+  <header class="row detail-header">
+    <a class="detail-back" href="#/" aria-label="All ideas">←</a>
+    <h1 class="grow">{kept ? arrangementTitle(kept) : 'Try together'}</h1>
     <button onclick={undo} disabled={!bench.past.length}>Undo</button>
   </header>
 
@@ -188,7 +243,10 @@
             <span
               class="block" class:lead={p.piece.id === leadId} class:silent={!p.piece.volume}
               style:left="{(p.start / total) * 100}%" style:width="{((p.end - p.start) / total) * 100}%" style:top="{(rows.get(p.piece.id) ?? 0) * 34 + 4}px"
-            >{title(scrapOf(p.piece.scrapId)!)}</span>
+            >
+              {#each p.passes.slice(1) as zero, n (n)}<i style:left="{((zero - p.passes[0]) / (p.end - p.start)) * 100}%"></i>{/each}
+              {p.piece.role ? `${p.piece.role}: ` : ''}{title(scrapOf(p.piece.scrapId)!)}
+            </span>
           {/each}
           {#if playing}<span class="head" style:left="{(Math.min(at, total) / total) * 100}%"></span>{/if}
         </div>
@@ -197,12 +255,17 @@
     <div class="row">
         <button onclick={fitAll} disabled={pieces.length < 2}>Fit them together</button>
         <button onclick={unfit} disabled={pieces.every((p) => !nudged(p) && !p.fit.key && !p.fit.speed && !p.fit.start)}>As they were</button>
+        <button class="quiet" onclick={() => { halt(); clear() }}>Clear</button>
     </div>
   {:else}
     <p class="muted">
       Put two ideas side by side, or one on top of the other, and hear what happens. They need not be in the same key or at
       the same speed. Nothing here changes the ideas themselves.
     </p>
+  {/if}
+
+  {#if absent && pieces.length}
+    <p class="small muted">{absent === 1 ? 'One more idea in this is' : `${absent} more ideas in this are`} not here: deleted, or on the way from another device.</p>
   {/if}
 
   <ol>
@@ -222,6 +285,7 @@
             <button aria-pressed={!p.over} onclick={() => set(p, { over: false })}>After</button>
             <button aria-pressed={p.over} onclick={() => set(p, { over: true })}>On top</button>
           {/if}
+          <button aria-pressed={p.times !== 1} title={hasCompany(p) ? 'Again and again, for as long as the others play' : 'More than once'} onclick={() => goRound(p)}>Go round</button>
           <button aria-pressed={!p.volume} onclick={() => set(p, { volume: p.volume ? 0 : 1 })}>Silent</button>
           {#if pieces.length > 1}
             {#if p.id === leadId}
@@ -231,6 +295,10 @@
             {/if}
           {/if}
         </div>
+        <label class="role">
+          <span class="small muted">Here it is the</span>
+          <input class="field" aria-label="What {name} is here" placeholder="verse, chorus…" list="roles" value={p.role} onchange={(e) => set(p, { role: e.currentTarget.value.trim() })} />
+        </label>
         {#if laid}
           <details>
             <summary>Adjust</summary>
@@ -260,6 +328,30 @@
                   <button aria-label="A beat later" onclick={() => set(p, { beats: p.beats + 1 })}>+1</button>
                 </div>
               {/if}
+              {#if p.times !== 1}
+                <div>
+                  <button aria-label="As often as needed" title="For as long as the others play" aria-pressed={p.times === AS_NEEDED} onclick={() => set(p, { times: p.times === AS_NEEDED ? Math.max(2, laid.passes.length) : AS_NEEDED })}>Fit</button>
+                  <span>Times</span>
+                  <button aria-label="Once less" disabled={laid.passes.length <= 1} onclick={() => set(p, { times: laid.passes.length - 1 })}>−</button>
+                  <output aria-label="Times round">{laid.passes.length}</output>
+                  <button aria-label="Once more" onclick={() => set(p, { times: laid.passes.length + 1 })}>+</button>
+                </div>
+                <div>
+                  <span>Each time</span>
+                  <button aria-label="Each time a beat shorter" disabled={(laid.round ?? laid.every) <= 1} onclick={() => set(p, { roundBeats: p.roundBeats - 1 })}>−1</button>
+                  <output class="wide" aria-label="Length of each time">{laid.round ? beatsOf(laid.round) : `${laid.every.toFixed(1)} s`}</output>
+                  <button aria-label="Each time a beat longer" onclick={() => set(p, { roundBeats: p.roundBeats + 1 })}>+1</button>
+                </div>
+              {/if}
+              {#if scrapOf(p.scrapId)!.versions.length > 1}
+                <label>
+                  <span>Take</span>
+                  <select aria-label="Take of {name}" value={scrapOf(p.scrapId)!.versions.some((v) => v.id === p.versionId) ? p.versionId : ''} onchange={(e) => set(p, { versionId: e.currentTarget.value || null })}>
+                    <option value="">Whichever is in use</option>
+                    {#each scrapOf(p.scrapId)!.versions as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
+                  </select>
+                </label>
+              {/if}
               <label>
                 <span>Loudness</span>
                 <input type="range" min="0" max="2" step="0.1" value={p.volume} onchange={(e) => set(p, { volume: Number(e.currentTarget.value) })} />
@@ -283,18 +375,67 @@
   {:else}
     <p class="muted">Record an idea first.</p>
   {/if}
+
+  {#if kept}
+    <section class="card keep" aria-label="Kept">
+      <div class="row">
+        <h2 class="grow">Kept</h2>
+        <span class="small muted" role="status">{stands === 'changed' ? 'Changed since' : stands === 'apart' ? 'Changed here and on another device' : 'Just as it is here'}</span>
+      </div>
+      <label>Name <input class="field" placeholder={arrangementTitle(kept)} bind:value={kept.name} onchange={() => attempt(() => save(kept))} /></label>
+      <label>
+        Where it is
+        <select value={songOf(kept)?.id ?? ''} onchange={(e) => { kept.songId = e.currentTarget.value || null; void attempt(() => save(kept)) }}>
+          <option value="">With my ideas</option>
+          {#each book.songs as s (s.id)}<option value={s.id}>In {s.title}</option>{/each}
+        </select>
+      </label>
+      <div class="row">
+        {#if stands === 'changed'}<button class="primary" onclick={() => attempt(() => keep(kept))}>Keep the changes</button>{/if}
+        {#if stands === 'changed' || stands === 'apart'}
+          <button onclick={() => keepNew(kept.name && `${kept.name} (another)`, songOf(kept)?.id ?? null)}>Keep as another</button>
+          <button onclick={() => open(kept)}>Back to what was kept</button>
+        {/if}
+        <button class="quiet danger" onclick={drop}>Delete</button>
+      </div>
+    </section>
+  {:else if pieces.length}
+    <form class="card keep" aria-label="Keep it" onsubmit={(e) => { e.preventDefault(); void keepNew(name, place || null) }}>
+      <h2>Sounds good?</h2>
+      <p class="small muted">Keep it as an arrangement, beside any others. The ideas stay as they are, and can be in as many as you like.</p>
+      <label>Name <input class="field" placeholder="Slow version, loud ending…" bind:value={name} /></label>
+      <label>
+        Keep it
+        <select value={place} onchange={(e) => (chosenPlace = e.currentTarget.value)}>
+          <option value="">With my ideas</option>
+          {#each book.songs as s (s.id)}<option value={s.id}>In {s.title}</option>{/each}
+        </select>
+      </label>
+      <div class="row"><button class="primary">Keep it</button></div>
+    </form>
+  {/if}
+
+  {#if others.length}
+    <section class="kept" aria-label="Kept before">
+      <h2>{kept ? 'Others you kept' : 'Kept before'}</h2>
+      <Arrangements list={others} placed onopen={halt} />
+    </section>
+  {/if}
+  <datalist id="roles">{#each ROLES as r (r)}<option value={r}></option>{/each}</datalist>
 </main>
 
 <style>
-  main { max-width: 760px; margin: 0 auto; padding: 12px 16px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  header { flex-wrap: nowrap; }
-  .back { padding: 6px 10px; font-size: 1.4rem; color: inherit; text-decoration: none; }
+  main { max-width: 760px; }
+  /* What is playing stays in view here, rather than the name. */
+  header { position: static; }
+  h1 { font-size: clamp(1.3rem, 4vw, 2.2rem); overflow-wrap: anywhere; }
   .bench { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .picture { position: relative; overflow: hidden; border-radius: 8px; background: var(--bg); cursor: pointer; }
   .block {
     position: absolute; height: 30px; padding: 4px 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
     border: 1px solid var(--accent); border-radius: 6px; background: var(--soft); color: var(--accent); font-size: 0.875rem;
   }
+  .block i { position: absolute; top: 0; bottom: 0; border-left: 1px dashed currentColor; opacity: 0.6; }
   .lead { background: var(--accent); color: var(--on-accent); }
   .silent { opacity: 0.4; }
   .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--rec); }
@@ -310,4 +451,11 @@
   .wide { flex: 1 0 8rem; text-align: left; }
   input[type='range'] { flex: 1; max-width: 16rem; }
   select { width: 100%; }
+  .nudges select { flex: 1; width: auto; min-width: 0; }
+  .role { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .role input { flex: 1; min-width: 0; max-width: 16rem; }
+  .keep { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border-top: 5px solid var(--accent); }
+  .keep label { display: grid; gap: 4px; color: var(--muted); font-size: 0.875rem; }
+  .keep input, .keep select { width: 100%; color: var(--ink); font-size: 1rem; }
+  .kept { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
 </style>

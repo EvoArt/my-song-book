@@ -1,4 +1,4 @@
-import type { Scrap, Song } from './model'
+import type { Scrap } from './model'
 
 /**
  * Two copies of one scrap, edited in different places, as when a song file is opened on a device that has the song
@@ -12,4 +12,5 @@ export function mergeScraps(a: Scrap, b: Scrap): Scrap {
   return { ...newer, versions: [...newer.versions, ...extra] }
 }
 
-export const mergeSongs = (a: Song, b: Song): Song => (a.updatedAt >= b.updatedAt ? a : b)
+/** Songs and arrangements are only ever one or the other. */
+export const newerOf = <T extends { updatedAt: number }>(a: T, b: T): T => (a.updatedAt >= b.updatedAt ? a : b)

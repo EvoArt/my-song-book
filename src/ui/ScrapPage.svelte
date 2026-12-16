@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { usesOf } from '../core/arrangement'
   import { copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind } from '../core/model'
   import { stop } from '../platform/player'
+  import Arrangements from './Arrangements.svelte'
   import ScrapCard from './ScrapCard.svelte'
-  import { attempt, book, forgetScrap, save, songOf, title } from './store.svelte'
+  import { arrangementTitle, attempt, book, forgetScrap, save, songOf, title } from './store.svelte'
   import { tryWith } from './trial.svelte'
 
   let { scrap, onrecord }: { scrap: Scrap; onrecord: () => void } = $props()
@@ -14,6 +16,8 @@
   const song = $derived(songOf(scrap))
   const back = $derived(song ? `#/song/${song.id}` : '#/')
   const known = $derived([...new Set(book.scraps.flatMap((s) => s.tags))].filter((t) => !scrap.tags.includes(t)).sort())
+
+  const uses = $derived(usesOf(scrap.id, book.arrangements))
 
   const keep = () => attempt(() => save(scrap))
 
@@ -52,7 +56,7 @@
   const remove = () => attempt(async () => {
     const others = book.scraps.filter((s) => s !== scrap && s.versions.some((v) => scrap.versions.some((w) => w.recordingId === v.recordingId))).length
     const what = scrap.loose ? 'this recording' : `“${title(scrap)}” and its recordings`
-    if (!confirm(`Delete ${what} for good?${others ? ' Recordings another idea uses are kept.' : ''}`)) return
+    if (!confirm(`Delete ${what} for good?${others ? ' Recordings another idea uses are kept.' : ''}${uses.length ? ` It will be missing from ${uses.map((a) => `“${arrangementTitle(a)}”`).join(' and ')}.` : ''}`)) return
     await forgetScrap(scrap)
     location.hash = back
   })
@@ -112,12 +116,19 @@
           <button class="quiet danger" onclick={remove}>Delete</button>
         </div>
       </section>
+      {#if uses.length}
+        <section class="uses" aria-label="Arrangements it is in">
+          <h2>Arrangements it is in</h2>
+          <Arrangements list={uses} placed />
+        </section>
+      {/if}
     </div>
   </div>
 </main>
 
 <style>
   .scrap-layout, .scrap-sidebar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+  .uses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
   .lyrics { margin: 8px 3px 0; }
   .lyrics textarea {
     width: 100%; padding: 0 0 0 2px; border: 0; border-radius: 2px; background: transparent;

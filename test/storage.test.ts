@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto'
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { newArrangement, pinned, usesOf } from '../src/core/arrangement'
 import { mergeScraps } from '../src/core/merge'
 import { addTake, newScrap, newSong, removeVersion, type Recording } from '../src/core/model'
-import { deleteScrap, loadRecording, loadScraps, looseRecordings, saveRecording, saveScrap } from '../src/platform/db'
+import { newPiece } from '../src/core/trial'
+import { deleteScrap, loadArrangements, loadRecording, loadScraps, looseRecordings, saveRecording, saveScrap } from '../src/platform/db'
 import { base64Pieces } from '../src/platform/native'
 import { faultOf } from '../src/platform/recorder'
 import { importSong, packSong, unpackSong } from '../src/platform/songfile'
@@ -51,6 +53,29 @@ test('a song file carries everything to another device', async () => {
   await importSong(await packSong(song, [scrap]))
   expect((await loadScraps()).some((s) => s.id === scrap.id)).toBe(true)
   expect(() => unpackSong(new Uint8Array(50))).toThrow('not a song file')
+})
+
+test('a song file carries its arrangements, and opening an older one does not undo a newer change', async () => {
+  const song = newSong('Arranged')
+  const scrap = newScrap('tune', 'r2', song.id)
+  const made = newArrangement({ pieces: [{ ...newPiece('p', scrap.id), role: 'Verse', times: 0 }], leadId: 'p' }, 'One way', song.id, 10)
+  const file = await packSong(song, [scrap], [made])
+  expect(unpackSong(file).arrangements).toEqual([made])
+  await importSong(file)
+  expect(await loadArrangements()).toEqual([made])
+  const later = { ...made, name: 'Another way', updatedAt: 20 }
+  await importSong(await packSong(song, [scrap], [later]))
+  await importSong(file)
+  expect(await loadArrangements()).toEqual([later])
+})
+
+test('what is kept says which take was heard, and leaves a choice already made', () => {
+  const layout = { pieces: [newPiece('a', 's'), { ...newPiece('b', 's'), versionId: 'old' }, newPiece('c', 'elsewhere')], leadId: null }
+  const kept = pinned(layout, (p) => (p.scrapId === 's' ? 'in use' : null))
+  expect(kept.pieces.map((p) => p.versionId)).toEqual(['in use', 'old', null])
+  expect(layout.pieces[0].versionId).toBeNull()
+  expect(usesOf('s', [newArrangement(kept, '', null)]).length).toBe(1)
+  expect(usesOf('other', [newArrangement(kept, '', null)]).length).toBe(0)
 })
 
 test('a song file saved by 0.4.0 opens, with what its song said on each version', () => {

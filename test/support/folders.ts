@@ -1,5 +1,6 @@
 /** Devices, each with a folder, and something like Syncthing that carries files between the folders, badly. */
 
+import type { Arrangement } from '../../src/core/arrangement'
 import { convertSong } from '../../src/core/legacy'
 import { recordingsUsed, type Id, type Recording, type Scrap, type Song } from '../../src/core/model'
 import { same } from '../../src/core/same'
@@ -90,15 +91,18 @@ export class Device extends Base implements Local {
   // The app's own storage.
   songList: Song[] = []
   scrapList: Scrap[] = []
+  arrangementList: Arrangement[] = []
 
   songs = () => structuredClone(this.songList)
   scraps = () => structuredClone(this.scrapList)
+  arrangements = () => structuredClone(this.arrangementList)
   swapSong = async (id: Id, expected: Song | null, next: Song | null) => this.swap(this.songList, id, expected, next)
   swapScrap = async (id: Id, expected: Scrap | null, next: Scrap | null) => this.swap(this.scrapList, id, expected, next)
+  swapArrangement = async (id: Id, expected: Arrangement | null, next: Arrangement | null) => this.swap(this.arrangementList, id, expected, next)
 
-  /** The user deletes a song, as the app does it: its scraps go back among the ideas. */
+  /** The user deletes a song, as the app does it: its scraps and arrangements go back among the ideas. */
   forgetSong(id: Id, now: number) {
-    for (const s of this.scrapList) if (s.songId === id) Object.assign(s, { songId: null, updatedAt: now })
+    for (const s of [...this.scrapList, ...this.arrangementList]) if (s.songId === id) Object.assign(s, { songId: null, updatedAt: now })
     this.songList = this.songList.filter((s) => s.id !== id)
   }
   /** The user deletes a scrap, as the app does it: the audio goes too, unless another scrap uses it. */

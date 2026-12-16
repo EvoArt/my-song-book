@@ -5,10 +5,12 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
+* 0.7.0: a scrap can go round under another, and arrangements can be kept. That finishes piece B and the first half of C.
+  It was made on the branch `arrangements`, from 0.6.1, and released from `main`.
 * 0.6.1 includes the cassette deck, live spectrum display, and lyrics and notes on paper scraps. Edit a scrap's
   lyrics in “A few words”. The home page shows lyric previews and song pages show the words with the recording.
 * 0.6.0 added key and speed changes for recordings and trying scraps together (piece B in `plan.md`).
-* The user approved the 0.6.1 release. Ask before committing, pushing or releasing subsequent work.
+* The user asked for the 0.7.0 release. Ask before committing, pushing or releasing subsequent work.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
@@ -60,10 +62,11 @@ idea.
 
 ## Known and left alone, from A
 
-* Scraps in a song are in the order they were first recorded. There is no reordering; arrangements are piece C.
+* Scraps in a song are in the order they were first recorded. There is no reordering; an arrangement has an
+  order of its own.
 * A loose take shows as a tune and is analysed as one until the user says what it is.
 * Converted scrap ledgers keep their `legacy/…` entries for good. Harmless, but untidy.
-* The `songs` store from 0.4.0 should go in a later release, with a database version 3.
+* The `songs` store from 0.4.0 should go in a later release, with a database version 4.
 * The home list may get long. Nothing pages or groups it.
 * `relist` reads every recording's description after each save. Fine for hundreds; not measured beyond that.
 
@@ -112,16 +115,53 @@ tries two scraps together on a 360px screen and listens to the speakers. Not tri
   of a strum, as its card has no such controls. In a trial it can be nudged.
 * A loose take is heard as a tune until the user says what it is, so a strum not filed yet fits badly.
 * The first play of a trial waits for the shifting: 3.4 s for 55 s of sound on the laptop. Not known for a phone.
-* A piece cannot be repeated, short of adding it again, and that puts it after the whole stack. So a two-bar riff cannot
-  go round under a tune yet. It is in `plan.md`.
+
+## What C came to so far (0.7.0, 2026-12-16)
+
+Going round:
+
+* `Piece.times`: how often, or `AS_NEEDED` (0), for as long as those in its stack that do not go round as needed. The last
+  time round is played to its end, even past theirs.
+* One time round is whole bars, as many as there is music for; `roundBeats` corrects that. Without a beat it is the length of the
+  sound and a breath.
+* On top of something at the same speed (or half or double), each time round starts on that one's own beat map. The first in a
+  stack goes by its own.
+
+Arrangements:
+
+* `Arrangement` is a `Trial` with a name and a place (a song, or none). Store `arrangements`, database version 3, ledger files
+  `Arrangement (…) (…).json`. Versions before 0.7.0 pass over those files, so the ledger format and the schema did not go up.
+* Kept from the Try page, listed there, on the first page, on its song and on the scraps in it. Opening one puts it on the
+  bench, and Undo brings back what was there, until the app is reloaded.
+* Roles are free text, with the usual ones offered.
+* Keeping files any loose take in it as an idea.
+* A song file has the song's arrangements, and any scraps they use from elsewhere.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* An arrangement is tied to the take that was heard, but not to that take's settings. Transposing the scrap later is heard in
+  it. If that loses somebody a find, keep a copy of `edits` on the piece.
+* Deleting a scrap takes it out of what its arrangements show. The question before deleting names them. The piece itself stays,
+  in case the scrap comes back.
+
+How it was checked: `npm test`, with `SEEDS=4000` for sync, where every layout made must be found at the end unless somebody
+replaced or deleted that very one. With the second of two changes thrown away on purpose, seed 21 noticed. `npm run
+measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, and any human ear.
+
+## Known and left alone, from C
+
+* An arrangement cannot be played from a list, only opened.
+* If the first in a stack goes round and a drifting hum is put on top, the hum is fitted to it and drifts, as before. Put the hum
+  first and the riff keeps to it.
+* If a round is not whole bars, what comes after it lines up with bars counted from the first time round, not the last.
+* The search box on the first page does not look through arrangements.
 
 ## Next
 
 1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`. Better still, two
    real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
-2. Repeating a short piece under a long one.
-3. Piece C: keeping an arrangement. A trial is nearly one already. `Trial` is plain data, so it can become a synced thing
-   with a name and a role for each piece (verse, chorus, bridge). It needs its own ledger kind, like songs and scraps.
+2. The rest of C: old ideas brought up again now and then. The user's words: "never forgetting those little ideas".
+3. Then what is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
 
 ## Known and left alone
 
@@ -158,7 +198,7 @@ Wanted, but after A to C. Start with a real strum recording of the user's.
 
 1. How a shifted voice sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.6.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.7.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the suggested chords sound right.
 4. Whether sync works on the real phone with Syncthing.
 

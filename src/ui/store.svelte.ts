@@ -1,15 +1,20 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
+import type { Arrangement, Item } from '../core/arrangement'
 import { toFloat } from '../core/dsp/wav'
 import { activeVersion, bornAt, KIND_NAMES, looseScrap, shiftOf, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { same } from '../core/same'
-import { allRecordings, deleteScrap, loadRecording, loadScraps, loadSongs, looseRecordings, removeScrap, removeSong, saveScrap, saveSong } from '../platform/db'
+import {
+  allRecordings, deleteScrap, loadArrangements, loadRecording, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
+  saveArrangement, saveScrap, saveSong,
+} from '../platform/db'
 import { play, stop } from '../platform/player'
 
 export const book = $state({
   songs: [] as Song[],
   /** Every scrap, including those made up for loose recordings, which are marked `loose`. */
   scraps: [] as Scrap[],
+  arrangements: [] as Arrangement[],
   /** What is known about each recording here, for lengths. One missing has not arrived from another device yet. */
   recordings: {} as Record<Id, RecordingInfo>,
   ready: false,
@@ -21,9 +26,10 @@ export const book = $state({
 const stored = () => book.scraps.filter((s) => !s.loose)
 
 export async function refresh(): Promise<void> {
-  const [songs, scraps] = await Promise.all([loadSongs(), loadScraps()])
+  const [songs, scraps, arrangements] = await Promise.all([loadSongs(), loadScraps(), loadArrangements()])
   book.songs = songs
   book.scraps = scraps
+  book.arrangements = arrangements
   await relist()
   book.ready = true
 }
@@ -50,13 +56,16 @@ let listener = () => {}
 export const onChanged = (work: () => void) => void (listener = work)
 export const changed = () => listener()
 
-/** Call after changing a song or scrap in place, or to keep a new one. A loose scrap saved becomes one like the rest. */
-export async function save(item: Song | Scrap): Promise<void> {
+/** Call after changing a song, scrap or arrangement in place, or to keep a new one. A loose scrap saved becomes one like the rest. */
+export async function save(item: Item): Promise<void> {
   item.updatedAt = Date.now()
   if ('versions' in item) {
     delete item.loose
     if (!book.scraps.includes(item)) book.scraps.push(item)
     await saveScrap($state.snapshot(item) as Scrap)
+  } else if ('layout' in item) {
+    if (!book.arrangements.includes(item)) book.arrangements.unshift(item)
+    await saveArrangement($state.snapshot(item) as Arrangement)
   } else {
     if (!book.songs.includes(item)) book.songs.unshift(item)
     await saveSong($state.snapshot(item) as Song)
@@ -73,11 +82,18 @@ export async function forgetScrap(scrap: Scrap): Promise<void> {
   await relist()
 }
 
-/** A song, with its scraps put back among the ideas first, so that nothing is lost if this stops half way. */
+/** An arrangement. The scraps in it stay where they are. */
+export async function forgetArrangement(arrangement: Arrangement): Promise<void> {
+  book.arrangements = book.arrangements.filter((a) => a.id !== arrangement.id)
+  await removeArrangement(arrangement.id)
+  changed()
+}
+
+/** A song, with its scraps and arrangements put back among the ideas first, so that nothing is lost if this stops half way. */
 export async function forgetSong(song: Song): Promise<void> {
-  for (const scrap of scrapsIn(song.id)) {
-    scrap.songId = null
-    await save(scrap)
+  for (const item of [...scrapsIn(song.id), ...arrangementsIn(song.id)]) {
+    item.songId = null
+    await save(item)
   }
   book.songs = book.songs.filter((s) => s.id !== song.id)
   await removeSong(song.id)
@@ -87,8 +103,11 @@ export async function forgetSong(song: Song): Promise<void> {
 /** The scraps glued into a song, oldest first. */
 export const scrapsIn = (songId: Id): Scrap[] => book.scraps.filter((s) => s.songId === songId).sort((a, b) => bornAt(a) - bornAt(b))
 
-/** The song a scrap is in, if that song is here. */
-export const songOf = (scrap: Scrap): Song | undefined => (scrap.songId ? book.songs.find((s) => s.id === scrap.songId) : undefined)
+/** The arrangements kept with a song, latest first. */
+export const arrangementsIn = (songId: Id): Arrangement[] => book.arrangements.filter((a) => a.songId === songId).sort((a, b) => b.createdAt - a.createdAt)
+
+/** The song a scrap or arrangement is in, if that song is here. */
+export const songOf = ({ songId }: Scrap | Arrangement): Song | undefined => (songId ? book.songs.find((s) => s.id === songId) : undefined)
 
 /** What to call a scrap that has no name. */
 export const title = (scrap: Scrap): string => scrap.name || `${KIND_NAMES[scrap.kind]}, ${when(bornAt(scrap))}`
@@ -129,6 +148,21 @@ export async function swapScrap(id: Id, expected: Scrap | null, next: Scrap | nu
   return true
 }
 
+export async function swapArrangement(id: Id, expected: Arrangement | null, next: Arrangement | null): Promise<boolean> {
+  const at = book.arrangements.findIndex((a) => a.id === id)
+  const now = at < 0 ? null : ($state.snapshot(book.arrangements[at]) as Arrangement)
+  if (!same(now, expected)) return false
+  if (next) {
+    if (now) book.arrangements[at] = next
+    else book.arrangements.unshift(next)
+    await saveArrangement(next)
+  } else if (now) {
+    book.arrangements.splice(at, 1)
+    await removeArrangement(id)
+  }
+  return true
+}
+
 /** Runs something that may fail, and tells the user if it does. */
 export async function attempt(work: () => Promise<void>): Promise<void> {
   try {
@@ -139,6 +173,17 @@ export async function attempt(work: () => Promise<void>): Promise<void> {
     book.message = e instanceof Error ? e.message : String(e)
   }
 }
+
+/** What is in an arrangement, in order, each with what it is there: "Verse: Tune, Chorus: Strum". */
+export const contents = (a: Arrangement): string =>
+  a.layout.pieces.map((p) => {
+    const scrap = book.scraps.find((s) => s.id === p.scrapId)
+    const name = scrap ? title(scrap) : 'something not here'
+    return p.role ? `${p.role}: ${name}` : name
+  }).join(', ')
+
+/** What to call an arrangement that has no name. */
+export const arrangementTitle = (a: Arrangement): string => a.name || `Arrangement, ${when(a.createdAt)}`
 
 export const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`

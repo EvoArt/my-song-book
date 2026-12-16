@@ -48,7 +48,8 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
-| `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, mixing down |
+| `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
+| `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
@@ -87,6 +88,20 @@ that plays.
 `localStorage` so that a find is not lost, and is not synced. Nothing is fitted until the user asks, and every change goes
 through `change` in `trial.svelte.ts`, which is what makes Undo work.
 
+**A kept arrangement changes only when the user says so.** The bench (`trial.svelte.ts`) remembers which arrangement it
+came from and how that was then. Playing about leaves the arrangement alone until "Keep the changes". Each piece kept names
+the take that was heard (`versionId`), so that a new take of a scrap does not change a find. The scrap's own key, speed and
+corrections do still come through, as an arrangement holds no copy of them.
+
+**Two changes to one arrangement become two arrangements** (`partArrangement`), never half of each. The one that lost gets
+an id worked out from what is in it, the same on every device, and its ledger is remembered before the disagreement is
+closed. The other way round would lose it.
+
+**Pieces go by their own id in `layOut` and `mixTrial`**, not by scrap, as two pieces may play different takes of one scrap.
+
+**Going round follows the grid, not a fixed length**, when a piece plays on top of another at the same speed. A hum is not
+steady, so a riff repeated at a fixed length drifts off it.
+
 **A trial is mixed before it plays** (`mix.ts`), with shifted pieces rendered offline and kept. Live stretch nodes would cost
 a phone one each, all the time, and could not be given their starts in advance.
 
@@ -94,7 +109,7 @@ a phone one each, all the time, and could not be given their starts in advance.
 recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
 anything on it. So `Local.scraps()` and `swapScrap` must leave loose ones out.
 
-**Deleting a song keeps its scraps**, among the ideas. Deleting a scrap deletes its audio, unless another scrap uses
+**Deleting a song keeps its scraps and arrangements**, among the ideas. Deleting a scrap deletes its audio, unless another scrap uses
 it. Removing a version keeps its audio as a loose take. A scrap always keeps its last version.
 
 **Never hardcode a sample rate.** Take it from the `AudioContext` that recorded. play-back's ancestor assumed
@@ -142,7 +157,7 @@ files come late, in any order and half written. So two devices never write one f
 things are deleted only because a ledger says so. `ledger.ts` explains how changes made apart are put together. If you
 change either file, run `npm test` with `SEEDS=4000`. Random histories found a lost take that no hand-written test had.
 
-**Songs and scraps on display are the ones to sync.** `swapSong` and `swapScrap` in `store.svelte.ts` check and
+**Songs, scraps and arrangements on display are the ones to sync.** `swapSong`, `swapScrap` and `swapArrangement` in `store.svelte.ts` check and
 replace the copy on screen in one go, because the next edit saves that copy whole. Writing a synced one only to the
 database would lose it.
 
@@ -153,7 +168,7 @@ ledger is all there is to make it from, and it is about to be replaced. Forgetti
 own numbers. `test/support/v0.4.0/` is the released code, frozen, for testing against. Do not change it.
 
 **The database keeps 0.4.0's songs** in the `songs` store, untouched, beside `songs2` and `scraps`. Leave them for a
-release or two in case the conversion went wrong, then remove them in a version 3 upgrade.
+release or two in case the conversion went wrong, then remove them in a version 4 upgrade. Version 3 added `arrangements`.
 
 **Call `changed()` after anything the user does that is worth syncing.** `save` does it already.
 
@@ -203,6 +218,12 @@ estimate once and silently emptied about half of all takes.
 * Fitting (2026-12-16): four synthetic hums fitted to synthetic strums come back from `listen` in the strum's key, at its
   tempo, within 5 cents of its tuning. Their notes are 55 to 110 ms (RMS) off its beats, because the hums speed up by 8%
   and one speed cannot follow that. Nobody has listened to a fit.
+
+* Going round (2026-12-16): a synthetic two-bar strum goes round twice under a synthetic hum that speeds up, and starts
+  9 ms from the hum's notes each time. One tune, one strum, and nobody has listened.
+
+* Arrangements (0.7.0): unit tests, 4000 random sync histories in which no layout is lost, and the end-to-end run. Nobody has
+  used them.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8 and as F, its neighbour, for 7. One of the thresholds was chosen on that same

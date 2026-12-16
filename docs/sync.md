@@ -36,10 +36,12 @@ it is slow to notice new songs, shorten the folder's *Rescan interval* there.
 
 * Changes made on both while they were apart are put together. If you set up the same take differently on each, you get
   both, the second named “other device”.
-* Deleting a song deletes it everywhere, unless it was changed on the other device in the meantime. Its ideas stay,
-  among the others.
+* An arrangement changed on both while apart becomes two, the second named “other device”. Keep the one you like.
+* Deleting a song deletes it everywhere, unless it was changed on the other device in the meantime. Its ideas and
+  arrangements stay, among the others.
 * Deleting an idea deletes it and its recordings everywhere, unless it was changed on the other device meanwhile.
 * A device still on version 0.4.0 goes on sending what it changes, but says it needs updating and gets nothing new
   back. Update both.
+* A device on a version before 0.7.0 does not show arrangements, but syncs everything else.
 * Deletions travel too, so this is not a backup. *Send song* or *Save as a file* makes one.
 * The recordings in the folder are ordinary WAV files you can play or copy. Do not edit or rename the files there.

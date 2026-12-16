@@ -1,16 +1,16 @@
 /**
- * A song or a scrap together with who changed what, so that copies edited on devices that were apart can be put
- * together.
+ * A song, a scrap or an arrangement together with who changed what, so that copies edited on devices that were apart can
+ * be put together.
  *
  * Every change is an entry with a number from the device that made it, and a ledger knows how far it has `seen` each
  * device's numbers. So when one ledger lacks an entry that another has, it can tell "taken out here" (its number has
  * been seen) from "not arrived yet" (it has not). `combine` gives the same answer in any order and any number of
  * times, which matters because nothing is promised about when files arrive.
  *
- * The app itself knows nothing of this. `commit` works out what the user did by comparing the song or scrap with the
- * ledger.
+ * The app itself knows nothing of this. `commit` works out what the user did by comparing the item with the ledger.
  */
 
+import type { Arrangement, Item, ItemKind } from './arrangement'
 import { withSongSettings, type PartV1, type SongSettings } from './legacy'
 import { SCHEMA, type Id, type Scrap, type Song, type Version } from './model'
 import { same } from './same'
@@ -29,13 +29,14 @@ export interface Ledger {
   format: number
   id: Id
   /** Missing on the takes, and on songs before format 2. */
-  of?: 'song' | 'scrap'
+  of?: ItemKind
   at: number
   seen: Record<string, number>
   /**
    * Keyed by what they are about. A song: `song/title` and its other fields, `deleted`. A scrap: `scrap/name` and its
    * other fields, `tag/<tag>`, `take/<version id>`, `active`, `deleted`, and `legacy/…` for what its song said
-   * before scraps stood on their own. More than one entry for a key means it was changed in two places at once.
+   * before scraps stood on their own. An arrangement: `arrangement/layout` and its other fields, `deleted`.
+   * More than one entry for a key means it was changed in two places at once.
    */
   entries: Record<string, Entry[]>
 }
@@ -44,7 +45,7 @@ export const LEDGER_FORMAT = 2
 /** The takes ledger has not changed, and devices still on 0.4.0 can go on reading it. */
 const TAKES_FORMAT = 1
 
-export const emptyLedger = (id: Id, of?: 'song' | 'scrap'): Ledger =>
+export const emptyLedger = (id: Id, of?: ItemKind): Ledger =>
   of ? { format: LEDGER_FORMAT, id, of, at: 0, seen: {}, entries: {} } : { format: TAKES_FORMAT, id, at: 0, seen: {}, entries: {} }
 
 const hasSeen = (seen: Record<string, number>, e: Entry) => (seen[e.by] ?? 0) >= e.n
@@ -75,16 +76,45 @@ export function isDeleted(l: Ledger): boolean {
   return (l.entries.deleted ?? []).some((mark) => all.every((e) => hasSeen(mark.value as Record<string, number>, e)))
 }
 
-/** The song as it stands, or null if it has been deleted. */
-export function songFrom(l: Ledger): Song | null {
-  if (isDeleted(l) || !l.entries['song/title']) return null
-  const song = { id: l.id } as unknown as Song & Record<string, unknown>
+/** Something that is only a set of fields, as it stands. */
+function fieldsFrom(l: Ledger, of: ItemKind): Record<string, unknown> {
+  const item: Record<string, unknown> = { id: l.id }
   for (const [key, entries] of Object.entries(l.entries)) {
-    if (key.startsWith('song/')) song[key.slice(5)] = winner(entries)!.value
+    if (key.startsWith(`${of}/`)) item[key.slice(of.length + 1)] = winner(entries)!.value
   }
-  song.updatedAt = l.at
-  return song
+  item.updatedAt = l.at
+  return item
 }
+
+/** The song as it stands, or null if it has been deleted. */
+export const songFrom = (l: Ledger): Song | null =>
+  isDeleted(l) || !l.entries['song/title'] ? null : (fieldsFrom(l, 'song') as unknown as Song)
+
+const LAYOUT = 'arrangement/layout'
+
+/** The arrangement as it stands, or null if it has been deleted. */
+export const arrangementFrom = (l: Ledger): Arrangement | null =>
+  isDeleted(l) || !l.entries[LAYOUT] ? null : (fieldsFrom(l, 'arrangement') as unknown as Arrangement)
+
+/**
+ * An arrangement changed in two places at once becomes two, as half of one put together with half of the other is what
+ * nobody made. The ledger is returned with the disagreement over. `others` are the ones that did not win, each to be
+ * given a ledger of its own before this one is remembered, or they would be lost.
+ */
+export function partArrangement(l: Ledger): { ledger: Ledger; others: Arrangement[] } {
+  const entries = l.entries[LAYOUT] ?? []
+  const now = arrangementFrom(l)
+  if (!now || entries.length < 2) return { ledger: l, others: [] }
+  const others: Arrangement[] = []
+  for (const { value } of entries) {
+    if (same(value, now.layout)) continue
+    const id = siblingId(l.id, value)
+    if (!others.some((o) => o.id === id)) others.push({ ...now, id, name: now.name && `${now.name} (other device)`, layout: value as Arrangement['layout'] })
+  }
+  return { ledger: { ...l, entries: { ...l.entries, [LAYOUT]: [winner(entries)!] } }, others }
+}
+
+export const itemFrom = (l: Ledger): Item | null => (l.of === 'scrap' ? scrapFrom(l) : l.of === 'arrangement' ? arrangementFrom(l) : songFrom(l))
 
 /** What a scrap is when nothing has been said about it. */
 const blank = (id: Id): Omit<Scrap, 'versions' | 'activeVersionId' | 'updatedAt'> => ({
@@ -143,13 +173,17 @@ function setAside(entries: Entry[], take: (value: unknown) => Version): Version[
     const version = take(value)
     // Without any settings it is only what was heard, which can be had again.
     if (same(version.edits, top.edits) || same(version.edits, {})) continue
-    // The same id wherever this is worked out, so that two devices do not each add a copy.
-    let hash = 0x811c9dc5
-    for (const c of canonical(version.edits)) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193) >>> 0
-    const id = `${version.id}-${hash.toString(36)}`
+    const id = siblingId(version.id, version.edits)
     if (!out.some((v) => v.id === id)) out.push({ ...version, id, name: `${version.name} (other device)` })
   }
   return out
+}
+
+/** An id for what did not win, the same wherever this is worked out, so that two devices do not each add a copy. */
+function siblingId(id: Id, what: unknown): Id {
+  let hash = 0x811c9dc5
+  for (const c of canonical(what)) hash = Math.imul(hash ^ c.charCodeAt(0), 0x01000193) >>> 0
+  return `${id}-${hash.toString(36)}`
 }
 
 function canonical(x: unknown): string {
@@ -159,7 +193,7 @@ function canonical(x: unknown): string {
 }
 
 /** Enters whatever `item` says that the ledger does not yet. Null for one that is not there any more. */
-export function commit(ledger: Ledger, item: Song | Scrap | null, device: string): Ledger {
+export function commit(ledger: Ledger, item: Item | null, device: string): Ledger {
   const l: Ledger = { ...ledger, seen: { ...ledger.seen }, entries: { ...ledger.entries } }
   let changed = false
   const put = (key: string, value: unknown, at: number) => {
@@ -209,12 +243,13 @@ export function commit(ledger: Ledger, item: Song | Scrap | null, device: string
     for (const key of Object.keys(l.entries)) if (key.startsWith('take/') && !ids.has(key.slice(5))) drop(key)
     if (!same(winner(l.entries.active)?.value, activeVersionId)) put('active', activeVersionId, at)
   } else {
-    const { id: _, updatedAt: __, ...fields } = item as Song
+    const { id: _, updatedAt: __, ...fields } = item
+    const prefix = `${l.of ?? 'song'}/`
     for (const [k, v] of Object.entries(fields)) {
-      if (v !== undefined && !same(winner(l.entries[`song/${k}`])?.value, v)) put(`song/${k}`, v, at)
+      if (v !== undefined && !same(winner(l.entries[prefix + k])?.value, v)) put(prefix + k, v, at)
     }
     for (const key of Object.keys(l.entries)) {
-      if (key.startsWith('song/') && (fields as Record<string, unknown>)[key.slice(5)] === undefined) drop(key)
+      if (key.startsWith(prefix) && (fields as Record<string, unknown>)[key.slice(prefix.length)] === undefined) drop(key)
     }
   }
 

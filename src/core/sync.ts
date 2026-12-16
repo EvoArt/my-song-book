@@ -7,13 +7,15 @@
  * - A recording's file never changes, and its size says whether all of it is there.
  * - A file that is missing means nothing. Things are deleted because a ledger says so.
  *
- * Songs and scraps each have a ledger. A device still on 0.4.0 writes song ledgers of format 1, with the parts inside;
- * those are converted as they are read (`convertLedger`). It ignores scrap ledgers, and leaves alone songs of format
- * 2, saying it needs updating.
+ * Songs, scraps and arrangements each have a ledger. Versions before 0.7.0 pass over those of arrangements, whose names
+ * they do not know, and go on syncing the rest. A device still on 0.4.0 writes song ledgers of format 1, with the parts
+ * inside; those are converted as they are read (`convertLedger`). It ignores scrap ledgers, and leaves alone songs of
+ * format 2, saying it needs updating.
  */
 
 import { encodeWav, decodeWav } from './dsp/wav'
-import { combine, commit, convertLedger, emptyLedger, isGone, LEDGER_FORMAT, scrapFrom, setGone, songFrom, TAKES, type Ledger } from './ledger'
+import { kindOf, type Arrangement, type Item, type ItemKind } from './arrangement'
+import { combine, commit, convertLedger, emptyLedger, isGone, itemFrom, LEDGER_FORMAT, partArrangement, scrapFrom, setGone, TAKES, type Ledger } from './ledger'
 import { recordingsUsed, SCHEMA, type Id, type Recording, type RecordingInfo, type Scrap, type Song } from './model'
 import { same } from './same'
 
@@ -35,6 +37,7 @@ export interface Local {
   songs(): Song[]
   /** Only the ones stored: not those made up for loose recordings. */
   scraps(): Scrap[]
+  arrangements(): Arrangement[]
   recordings(): Promise<RecordingInfo[]>
   loadRecording(id: Id): Promise<Recording | null>
   saveRecording(recording: Recording): Promise<void>
@@ -46,6 +49,7 @@ export interface Local {
    */
   swapSong(id: Id, expected: Song | null, next: Song | null): Promise<boolean>
   swapScrap(id: Id, expected: Scrap | null, next: Scrap | null): Promise<boolean>
+  swapArrangement(id: Id, expected: Arrangement | null, next: Arrangement | null): Promise<boolean>
 }
 
 export interface Kept {
@@ -82,11 +86,9 @@ export interface Outcome {
 /** The folder cannot be used at all, so there is no point in going on. */
 export class SyncStopped extends Error {}
 
-type Of = 'song' | 'scrap'
-
-const ledgerFile = (of: Of | undefined, id: Id, device: string) =>
-  of === 'song' ? `Song (${id}) (${device}).json` : of === 'scrap' ? `Scrap (${id}) (${device}).json` : `Takes (${device}).json`
-const LEDGER_NAME = /^(?:(Song|Scrap) \((.+?)\)|Takes) \(.+\).*\.json$/
+const FILE_WORD: Record<ItemKind, string> = { song: 'Song', scrap: 'Scrap', arrangement: 'Arrangement' }
+const ledgerFile = (of: ItemKind | undefined, id: Id, device: string) => (of ? `${FILE_WORD[of]} (${id}) (${device}).json` : `Takes (${device}).json`)
+const LEDGER_NAME = /^(?:(Song|Scrap|Arrangement) \((.+?)\)|Takes) \(.+\).*\.json$/
 const RECORDING_NAME = /^Recording .*\((.+?)\).*\.wav$/
 
 function recordingFile({ id, createdAt }: RecordingInfo): string {
@@ -97,9 +99,8 @@ function recordingFile({ id, createdAt }: RecordingInfo): string {
 const wavSize = (r: RecordingInfo) => 44 + 2 * r.length
 const markOf = (f: FolderFile) => `${f.size} ${f.modified}`
 const toBytes = (l: Ledger) => new TextEncoder().encode(JSON.stringify(l))
-const fromLedger = (l: Ledger): Song | Scrap | null => (l.of === 'scrap' ? scrapFrom(l) : songFrom(l))
 /** The newest schema any change in it was made with. */
-const schemaOf = (l: Ledger) => Math.max(0, ...[...(l.entries['song/schema'] ?? []), ...(l.entries['scrap/schema'] ?? [])].map((e) => Number(e.value) || 0))
+const schemaOf = (l: Ledger) => Math.max(0, ...Object.keys(FILE_WORD).flatMap((of) => l.entries[`${of}/schema`] ?? []).map((e) => Number(e.value) || 0))
 
 export async function sync(local: Local, folder: Folder, memory: Memory, progress: (text: string) => void = () => {}): Promise<Outcome> {
   const outcome: Outcome = { again: false, news: false, missing: 0, problems: [] }
@@ -139,7 +140,7 @@ export async function sync(local: Local, folder: Folder, memory: Memory, progres
   for (const file of files) {
     const match = LEDGER_NAME.exec(file.name)
     if (!match || lastMarks.get(file.name) === markOf(file)) continue
-    const of = match[1]?.toLowerCase() as Of | undefined
+    const of = match[1]?.toLowerCase() as ItemKind | undefined
     const id = match[2] ?? TAKES
     try {
       const ledger = JSON.parse(new TextDecoder().decode(await folder.read(file.name))) as Ledger
@@ -159,20 +160,29 @@ export async function sync(local: Local, folder: Folder, memory: Memory, progres
     }
   }
 
-  // Work out what every song and scrap should be, and from that which recordings are wanted.
-  const mine = new Map<Id, Song | Scrap>([...local.songs().map((s) => [s.id, s] as const), ...local.scraps().map((s) => [s.id, s] as const)])
-  const ofId = new Map<Id, Of>()
-  for (const [id, item] of mine) ofId.set(id, 'versions' in item ? 'scrap' : 'song')
+  // Work out what every song, scrap and arrangement should be, and from that which recordings are wanted.
+  const mine = new Map<Id, Item>([...local.songs(), ...local.scraps(), ...local.arrangements()].map((item) => [item.id, item]))
+  const ofId = new Map<Id, ItemKind>()
+  for (const [id, item] of mine) ofId.set(id, kindOf(item))
   for (const [id, k] of kept) if (k.ledger.of) ofId.set(id, k.ledger.of)
   for (const [id, list] of arrived) if (list[0].ledger.of) ofId.set(id, list[0].ledger.of)
-  const plans: { id: Id; of: Of; before: Song | Scrap | null; after: Song | Scrap | null; ledger: Ledger }[] = []
+  const plans: { id: Id; of: ItemKind; before: Item | null; after: Item | null; ledger: Ledger }[] = []
   for (const [id, of] of ofId) {
     const before = mine.get(id) ?? null
     let ledger = commit(kept.get(id)?.ledger ?? emptyLedger(id, of), before, me)
     for (const a of arrived.get(id) ?? []) ledger = combine(ledger, a.ledger)
-    plans.push({ id, of, before, after: fromLedger(ledger), ledger })
+    if (of === 'arrangement') {
+      const { ledger: settled, others } = partArrangement(ledger)
+      // Ahead of the one they came from, so that they are remembered first. One known already has been given its
+      // ledger here or elsewhere, and may have been deleted since.
+      for (const other of others) {
+        if (!ofId.has(other.id)) plans.push({ id: other.id, of, before: null, after: other, ledger: commit(emptyLedger(other.id, of), other, me) })
+      }
+      ledger = settled
+    }
+    plans.push({ id, of, before, after: itemFrom(ledger), ledger })
   }
-  const scrapsOf = (list: (Song | Scrap | null)[]) => list.filter((x): x is Scrap => !!x && 'versions' in x)
+  const scrapsOf = (list: (Item | null)[]) => list.filter((x): x is Scrap => !!x && 'versions' in x)
   const used = recordingsUsed(scrapsOf(plans.map((p) => p.after)))
 
   // Recordings thrown away here since last time, and ones that were and are wanted after all.
@@ -212,9 +222,9 @@ export async function sync(local: Local, folder: Folder, memory: Memory, progres
   const unread = new Set<string>()
   for (const { id, of, before, after, ledger } of plans) {
     if (!same(before, after)) {
-      const swapped = of === 'song'
-        ? await local.swapSong(id, before as Song | null, after as Song | null)
-        : await local.swapScrap(id, before as Scrap | null, after as Scrap | null)
+      const swapped = of === 'song' ? await local.swapSong(id, before as Song | null, after as Song | null)
+        : of === 'scrap' ? await local.swapScrap(id, before as Scrap | null, after as Scrap | null)
+        : await local.swapArrangement(id, before as Arrangement | null, after as Arrangement | null)
       if (!swapped) {
         outcome.again = true
         for (const { file } of arrived.get(id) ?? []) unread.add(file.name)
@@ -254,8 +264,8 @@ export async function sync(local: Local, folder: Folder, memory: Memory, progres
     // Also if somebody has been at the file, or it is only half there.
     if (written && there && (lastMarks.get(name) === markOf(there) || arrived.get(id)?.some((a) => a.file === there && same(a.ledger, ledger)))) continue
     if (id === TAKES && !there && !Object.keys(ledger.seen).length) continue
-    const item = fromLedger(ledger)
-    const what = !item ? 'Something' : 'title' in item ? item.title : item.name || 'An idea'
+    const item = itemFrom(ledger)
+    const what = !item ? 'Something' : 'title' in item ? item.title : item.name || (kindOf(item) === 'scrap' ? 'An idea' : 'An arrangement')
     await attempt(what, async () => {
       const file = await folder.write(name, toBytes(ledger))
       await memory.setFile(name, markOf(file))

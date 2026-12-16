@@ -3,7 +3,8 @@
  *
  * Fits hums to strums in other keys and at other speeds, makes the shifted hum in Edge as the app does, and reads it back
  * with the app's own ear. It should come back in the strum's key and tuning, at its tempo, with its notes on the strum's
- * beats. That is the fitting, on synthetic takes. How it sounds is for a person: the mixes go to `.trial/`, with a real
+ * beats. Then a short riff goes round under a hum that speeds up, and each time round should start on the hum's beat. That is
+ * the fitting, on synthetic takes. How it sounds is for a person: the mixes go to `.trial/`, with a real
  * singer over a real guitar if sam is on this machine.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,7 +24,7 @@ await server.listen()
 const load = (path) => server.ssrLoadModule(path)
 const { listen } = await load('/src/core/transcribe.ts')
 const { keyName } = await load('/src/core/music/key.ts')
-const { layOut, mixDown, newPiece, traitsOf, trim } = await load('/src/core/trial.ts')
+const { AS_NEEDED, layOut, mixDown, newPiece, traitsOf, trim } = await load('/src/core/trial.ts')
 const { perform, HUMAN, TUNES } = await load('/test/support/hum.ts')
 const { strum, CAMPFIRE } = await load('/test/support/strum.ts')
 const { encodeWav, decodeWav, toInt16, toFloat } = await load('/src/core/dsp/wav.ts')
@@ -53,15 +54,15 @@ try {
 
   /** Puts `b` on top of `a`, fitted to it. */
   async function together(a, b) {
-    const traits = new Map([a, b].map((s) => [s.name, traitsOf(s.kind, s.edits ?? {}, listen(s.samples, RATE))]))
+    const traits = new Map([a, b].map((s, i) => ['ab'[i], traitsOf(s.kind, s.edits ?? {}, listen(s.samples, RATE))]))
     const placed = layOut({ pieces: [newPiece('a', a.name, true), { ...newPiece('b', b.name, true), over: true }], leadId: 'a' }, traits)
     const parts = []
     for (const [i, s] of [a, b].entries()) {
-      const t = traits.get(s.name)
+      const t = traits.get('ab'[i])
       const cut = trim(s.samples, RATE, t.from, t.to)
-      parts.push({ samples: await shifted(cut.samples, placed[i].shift, s.kind === 'tune'), at: placed[i].zero + cut.from / placed[i].shift.rate, gain: 1 })
+      parts.push({ samples: await shifted(cut.samples, placed[i].shift, s.kind === 'tune'), at: placed[i].passes[0] + cut.from / placed[i].shift.rate, gain: 1 })
     }
-    return { traits: [a, b].map((s) => traits.get(s.name)), placed, parts, mix: mixDown(parts, RATE) }
+    return { traits: [...traits.values()], placed, parts, mix: mixDown(parts, RATE) }
   }
 
   const chords = { G: [[7, 'major'], [4, 'minor'], [0, 'major'], [2, 'major']], E: [[4, 'major'], [9, 'major'], [11, '7'], [4, 'major']] }
@@ -74,7 +75,7 @@ try {
     const t = traitsOf('tune', { tempo: placed[1].tempo }, l)
     // Where its notes fall against the strum's real beat, which is known here.
     const beat = 60 / tempo
-    const first = placed[0].zero + 0.5
+    const first = placed[0].passes[0] + 0.5
     const off = l.heard.map((n) => {
       const x = (parts[1].at + n.start - first) / (beat / 2)
       return (x - Math.round(x)) * (beat / 2) * 1000
@@ -86,6 +87,27 @@ try {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${tune} in ${keyName(traits[1].key)} at ${Math.round(traits[1].tempo)} over ${keyName(traits[0].key)} at ${tempo}: ` +
       `${placed[1].shift.semitones.toFixed(2)} semitones, ${Math.round(placed[1].shift.rate * 100)}%. Reads back as ${keyName(t.key)} at ${Math.round(t.tempo)}, ` +
       `${tuned} cents apart, notes ${Math.round(rms)} ms (RMS) from the strum's half beats`)
+  }
+
+  {
+    const kinds = { a: 'tune', b: 'chords' }
+    const sounds = { a: perform(TUNES.odeToJoy.line, { ...HUMAN, seed: 3 }), b: strum({ chords: chords.G.slice(0, 2), tempo: 88, pattern: CAMPFIRE, drift: 0 }) }
+    const traits = new Map(Object.entries(sounds).map(([id, x]) => [id, traitsOf(kinds[id], {}, listen(x, RATE))]))
+    const placed = layOut({ pieces: [newPiece('a', 'a'), { ...newPiece('b', 'b', true), over: true, times: AS_NEEDED }], leadId: 'a' }, traits)
+    const parts = []
+    for (const p of placed) {
+      const t = traits.get(p.piece.id)
+      const cut = trim(sounds[p.piece.id], RATE, t.from, t.to)
+      const samples = await shifted(cut.samples, p.shift, kinds[p.piece.id] === 'tune')
+      for (const zero of p.passes) parts.push({ samples, at: zero + cut.from / p.shift.rate, gain: 1 })
+    }
+    writeFileSync(resolve(out, 'a riff going round under odeToJoy.wav'), encodeWav(toInt16(mixDown(parts, RATE)), RATE))
+    const [tune, riff] = placed
+    const marks = traits.get('a').beats.map((b) => tune.passes[0] + b.time)
+    const off = riff.passes.map((zero) => Math.min(...marks.map((m) => Math.abs(m - (zero + traits.get('b').from / riff.shift.rate)))) * 1000)
+    const ok = riff.passes.length === 2 && Math.max(...off) < 60
+    failed ||= !ok
+    console.log(`${ok ? 'ok  ' : 'FAIL'} a riff of ${riff.round} beats goes round ${riff.passes.length} times under odeToJoy, starting ${off.map((x) => Math.round(x)).join(' and ')} ms from its notes`)
   }
 
   const stem = new URL('separated/htdemucs/stars_in_the_sky/vocals.wav', SAM)

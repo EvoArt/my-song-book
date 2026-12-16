@@ -21,6 +21,10 @@ export interface Fit {
 export interface Piece {
   id: Id
   scrapId: Id
+  /** Which take of it. Null, or one that is no longer there, means whichever the scrap has in use. */
+  versionId: Id | null
+  /** What it is here: verse, chorus, anything. The same scrap may be something else in another arrangement. */
+  role: string
   /** Plays on top of the one before, rather than after it. */
   over: boolean
   fit: Fit
@@ -32,7 +36,13 @@ export interface Piece {
   seconds: number
   /** 0 is silent, 1 is as loud as the rest. */
   volume: number
+  /** How often it plays, one time straight after another. `AS_NEEDED` is for as long as those it plays with. */
+  times: number
+  /** Beats added to each time round, or taken off, when the guess at how long one is was wrong. */
+  roundBeats: number
 }
+
+export const AS_NEEDED = 0
 
 export interface Trial {
   pieces: Piece[]
@@ -41,8 +51,12 @@ export interface Trial {
 }
 
 export const newPiece = (id: Id, scrapId: Id, fitted = false): Piece => ({
-  id, scrapId, over: false, fit: { key: fitted, speed: fitted, start: fitted }, semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1,
+  id, scrapId, versionId: null, role: '', over: false, fit: { key: fitted, speed: fitted, start: fitted },
+  semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1, times: 1, roundBeats: 0,
 })
+
+/** One kept before pieces could do all they can now, with the rest filled in. */
+export const whole = ({ pieces, leadId }: Trial): Trial => ({ pieces: pieces.map((p) => ({ ...newPiece(p.id, p.scrapId), ...p })), leadId: leadId ?? null })
 
 /** What a fit needs to know of a scrap, as it plays with its own settings. Guesses, apart from what the user has set. */
 export interface Traits {
@@ -97,11 +111,15 @@ function strumRhythm(attacks: number[], to: number, { beatsPerBar = 4, tempo, ba
 /** A piece with everything decided. Times are in seconds of the trial. */
 export interface Placed {
   piece: Piece
-  /** Where its sound begins and ends. */
+  /** Where its sound begins, the first time round, and ends, the last. */
   start: number
   end: number
-  /** Where the start of its recording falls, which may be before the trial begins. */
-  zero: number
+  /** Where the start of its recording falls, each time round. The first may be before the trial begins. */
+  passes: number[]
+  /** How long one time round is, in its own beats. Null when it has no beat. */
+  round: number | null
+  /** The same in seconds, the first time. */
+  every: number
   /** How its recording is to be played: its own settings, the fit and the nudges together. */
   shift: Shift
   /** What it sounds like then. */
@@ -116,40 +134,109 @@ const BREATH = 0.25
 /** For nudging by beats when nothing has a beat. */
 const PLAIN_BEAT = 0.5
 
-/** Pieces whose scrap has no traits, because its recording is not here, are left out. */
-export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] {
-  const pieces = trial.pieces.filter((p) => traits.has(p.scrapId))
-  if (!pieces.length) return []
-  const of = (p: Piece) => traits.get(p.scrapId)!
-  const lead = pieces.find((p) => p.id === trial.leadId) ?? pieces[0]
-  const leader = settle(lead, of(lead), null)
+/** More times than anybody wants, so that a mistake cannot fill the memory. */
+const MOST_TIMES = 200
 
-  const out: Placed[] = []
-  /** Those playing on top of each other now, and when the ones before them were over. */
-  let stack: Placed[] = []
-  let over = 0
-  for (const piece of pieces) {
-    const t = of(piece)
-    const s = piece === lead ? leader : settle(piece, t, leader)
-    const follows = !piece.over || !stack.length
-    const before = stack
-    if (follows) {
-      over = Math.max(0, ...stack.map((p) => p.zero + of(p.piece).done / p.shift.rate))
-      stack = []
-    }
-    // What it lines up with: the first of the stack it joins or comes after that has a beat.
-    const grid = before.find((p) => p.tempo !== null)
-    const beat = 60 / (grid?.tempo ?? s.tempo ?? 60 / PLAIN_BEAT)
-    const head = t.from / s.shift.rate
-    const aligned = piece.fit.start && grid && s.tempo !== null ? onTheBar(grid, of(grid.piece), s, t, follows ? { after: over - beat / 2 } : { near: before[0].start }) : null
-    const plain = follows ? over + (before.length ? BREATH : 0) - head : before[0].start - head
-    const zero = (aligned ?? plain) + piece.beats * beat + piece.seconds
-    const placed = { piece, ...s, zero, start: zero + head, end: zero + t.to / s.shift.rate }
-    stack.push(placed)
-    out.push(placed)
+/** A piece while its stack is being worked out, before it is known how often it goes round. */
+interface Laid extends Settled {
+  piece: Piece
+  traits: Traits
+  round: number | null
+  /** Where its recording starts, the nth time round. */
+  zero: (pass: number) => number
+  /** Where a place on its page falls, going round for as long as it has to. */
+  line: (tick: number) => number
+  /** From the start of the recording to its first bar line, or to its sound if it has no beat, as it plays. */
+  lead: number
+  beat: number
+  times: number
+}
+
+const musicEnd = (l: Laid) => l.zero(l.times - 1) + l.traits.done / l.shift.rate
+
+/** `traits` goes by piece. Pieces without any, because their recording is not here, are left out. */
+export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] {
+  const pieces = trial.pieces.filter((p) => traits.has(p.id))
+  if (!pieces.length) return []
+  const lead = pieces.find((p) => p.id === trial.leadId) ?? pieces[0]
+  const leader = settle(lead, traits.get(lead.id)!, null)
+
+  // Those playing on top of each other, stack by stack.
+  const stacks: Piece[][] = []
+  for (const p of pieces) {
+    if (p.over && stacks.length) stacks[stacks.length - 1].push(p)
+    else stacks.push([p])
   }
-  const first = Math.min(...out.map((p) => p.start))
-  return out.map((p) => ({ ...p, zero: p.zero - first, start: p.start - first, end: p.end - first }))
+  const all: Laid[] = []
+  let before: Laid[] = []
+  for (const stack of stacks) {
+    const now: Laid[] = []
+    const over = Math.max(0, ...before.map(musicEnd))
+    for (const piece of stack) {
+      const t = traits.get(piece.id)!
+      now.push(lay(piece, t, piece === lead ? leader : settle(piece, t, leader), now, before, over))
+    }
+    // Only now is it known how long the ones that go round as needed are needed.
+    const until = Math.max(-Infinity, ...now.filter((l) => l.piece.times !== AS_NEEDED).map(musicEnd))
+    for (const l of now) {
+      if (l.piece.times !== AS_NEEDED) continue
+      const slack = Math.min(l.beat, (l.zero(1) - l.zero(0)) / 2)
+      while (l.times < MOST_TIMES && l.zero(l.times) + l.lead < until - slack) l.times++
+    }
+    all.push(...now)
+    before = now
+  }
+
+  const startOf = (l: Laid) => l.zero(0) + l.traits.from / l.shift.rate
+  const first = Math.min(...all.map(startOf))
+  return all.map((l) => {
+    const passes = Array.from({ length: l.times }, (_, i) => l.zero(i) - first)
+    return {
+      piece: l.piece, shift: l.shift, key: l.key, tempo: l.tempo, round: l.round, every: l.zero(1) - l.zero(0), passes,
+      start: startOf(l) - first, end: passes[passes.length - 1] + l.traits.to / l.shift.rate,
+    }
+  })
+}
+
+/** `now` is what it plays on top of. If that is nothing, it comes after `before`, which is over at `over`. */
+function lay(piece: Piece, t: Traits, s: Settled, now: Laid[], before: Laid[], over: number): Laid {
+  const { rate } = s.shift
+  // What it lines up with: the first of the stack it joins or comes after that has a beat.
+  const grid = (now.length ? now : before).find((l) => l.tempo !== null)
+  const beat = 60 / (grid?.tempo ?? s.tempo ?? 60 / PLAIN_BEAT)
+  const head = t.from / rate
+  const begins = now.length ? now[0].zero(0) + now[0].traits.from / now[0].shift.rate : over
+  const own = s.tempo === null ? head : timeAt(t.beats, t.tempo!, 0) / rate
+  const tick = piece.fit.start && grid && s.tempo !== null ? barFor(grid, head - own, now.length ? { near: begins } : { after: over - beat / 2 }) : null
+  const nudge = piece.beats * beat + piece.seconds
+  const start = (tick !== null ? grid!.line(tick) - own : begins + (!now.length && before.length ? BREATH : 0) - head) + nudge
+
+  const round = s.tempo === null ? null : roundOf(t, piece)
+  const every = round === null
+    ? Math.max(PLAIN_BEAT / 2, (t.done - t.from) / rate + BREATH + piece.roundBeats * beat)
+    : (timeAt(t.beats, t.tempo!, round * PPQ) - timeAt(t.beats, t.tempo!, 0)) / rate
+  let zero = (pass: number) => start + pass * every
+  if (now.length && tick !== null && round !== null) {
+    // At the same speed it keeps to the other's beat each time round, as that one may not be quite steady. One may be
+    // counted at half the speed of the other.
+    const halves = Math.log2(grid!.tempo! / s.tempo!)
+    const step = round * PPQ * 2 ** Math.round(halves)
+    if (Math.abs(halves - Math.round(halves)) < 0.01) zero = (pass) => grid!.line(tick + pass * step) - own + nudge
+  }
+  const line = (at: number) => {
+    const pass = piece.times === 1 || round === null ? 0 : Math.max(0, Math.floor(at / (round * PPQ)))
+    return zero(pass) + timeAt(t.beats, t.tempo ?? 60 / PLAIN_BEAT, at - pass * (round ?? 0) * PPQ) / rate
+  }
+  return { ...s, piece, traits: t, round, zero, line, lead: own, beat, times: piece.times === AS_NEEDED ? 1 : piece.times }
+}
+
+/**
+ * How many beats until it can start again: whole bars, as many as it has music for. One that ends on the first stroke
+ * of another bar, as strumming does, starts again with that stroke.
+ */
+function roundOf(t: Traits, piece: Piece): number {
+  const beats = (tickAt(t.beats, t.tempo!, t.done) - tickAt(t.beats, t.tempo!, t.from)) / PPQ
+  return Math.max(1, Math.max(1, Math.ceil(beats / t.beatsPerBar - 0.15)) * t.beatsPerBar + piece.roundBeats)
 }
 
 type Settled = Pick<Placed, 'shift' | 'key' | 'tempo'> & { tuning: number }
@@ -193,20 +280,19 @@ export function nearestSpeed(from: number, to: number): number {
 }
 
 /**
- * Where a piece's recording starts if its bars are to fall on those of `grid`: the first bar line that lets its sound
- * begin no earlier than `after`, or the one that brings it closest to `near`.
+ * The bar line of `grid` that another piece's own bar line should fall on: the first that lets its sound begin no earlier
+ * than `after`, or the one that brings it closest to `near`. `lag` is how long after its bar line it first sounds. It may
+ * come in before the bar or well into it.
  */
-function onTheBar(grid: Placed, g: Traits, s: Settled, t: Traits, when: { after: number } | { near: number }): number {
-  const bar = g.beatsPerBar * PPQ
-  const line = (n: number) => grid.zero + timeAt(g.beats, g.tempo!, n * bar) / grid.shift.rate
-  // Its own bar line, and how long after that it first sounds. It may come in before the bar or well into it.
-  const own = timeAt(t.beats, t.tempo!, 0) / s.shift.rate
-  const lag = t.from / s.shift.rate - own
+function barFor(grid: Laid, lag: number, when: { after: number } | { near: number }): number {
+  const bar = grid.traits.beatsPerBar * PPQ
   const want = 'after' in when ? when.after : when.near
-  let n = Math.floor(tickAt(g.beats, g.tempo!, (want - lag - grid.zero) * grid.shift.rate) / bar) - 1
-  if ('after' in when) while (line(n) + lag < want) n++
-  else while (Math.abs(line(n + 1) + lag - want) < Math.abs(line(n) + lag - want)) n++
-  return line(n) - own
+  const at = (n: number) => grid.line(n * bar) + lag
+  let n = Math.round((want - at(0)) / (at(1) - at(0)))
+  while (at(n) >= want) n--
+  while (at(n) < want) n++
+  if ('near' in when && want - at(n - 1) <= at(n) - want) n--
+  return n * bar
 }
 
 export const lengthOf = (placed: Placed[]): number => Math.max(0, ...placed.map((p) => p.end))
@@ -216,7 +302,10 @@ export function carryOn(before: Placed[], after: Placed[], at: number): number {
   for (const p of before) {
     if (at < p.start || at > p.end) continue
     const q = after.find((x) => x.piece.id === p.piece.id)
-    if (q) return Math.max(0, q.zero + ((at - p.zero) * p.shift.rate) / q.shift.rate)
+    if (!q) continue
+    const head = p.start - p.passes[0]
+    const pass = Math.max(0, p.passes.findLastIndex((zero) => zero + head <= at))
+    return Math.max(0, q.passes[Math.min(pass, q.passes.length - 1)] + ((at - p.passes[pass]) * p.shift.rate) / q.shift.rate)
   }
   return Math.min(at, lengthOf(after))
 }
