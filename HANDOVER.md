@@ -5,12 +5,10 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
-* 0.6.0 is released from `main`: key and speed of a recording, and trying scraps together (piece B in `plan.md`). The
-  user asked for that release. Ask before committing, pushing or releasing anything after it.
-* A restyle of the whole look (paper, a cassette deck with a spectrum meter) is on branch `restyle`, merged with
-  0.6.0 but not released: the user's approval covered 0.6.0 only, so ask before committing further, pushing or
-  releasing it. `TryPage.svelte` came from 0.6.0 and has not been dressed to match; it takes its colours from the
-  variables, so it follows the new palette, but no one has looked at it.
+* 0.6.1 includes the cassette deck, live spectrum display, and lyrics and notes on paper scraps. Edit a scrap's
+  lyrics in “A few words”. The home page shows lyric previews and song pages show the words with the recording.
+* 0.6.0 added key and speed changes for recordings and trying scraps together (piece B in `plan.md`).
+* The user approved the 0.6.1 release. Ask before committing, pushing or releasing subsequent work.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
