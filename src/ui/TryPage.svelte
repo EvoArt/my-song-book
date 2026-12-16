@@ -4,12 +4,14 @@
   import { ROLES } from '../core/arrangement'
   import { activeVersion, type Id, type Scrap, type Version } from '../core/model'
   import { keyName } from '../core/music/key'
+  import { anyOther } from '../core/recall'
   import type { Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed, type Traits } from '../core/trial'
   import { listenTo } from '../platform/listener'
   import { mixTrial, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
+  import { attend } from './recall.svelte'
   import { arrangementTitle, attempt, book, clock, forgetArrangement, save, songOf, title } from './store.svelte'
   import { add, bench, change, clear, fitAll, keep, keptOne, open, standing, undo, unfit } from './trial.svelte'
 
@@ -94,6 +96,7 @@
       }, from())
       if (mine !== turn) return
       playing = { laid, now }
+      attend(...laid.filter((p) => p.piece.volume).map((p) => p.piece.scrapId))
       follow(mine)
     } finally {
       if (mine === turn) busy = false
@@ -210,6 +213,12 @@
       ...book.songs.map((song) => ({ name: song.title, scraps: book.scraps.filter((s) => s.songId === song.id).sort(byName) })),
     ].filter((g) => g.scraps.length),
   )
+
+  const here = $derived(book.scraps.filter((s) => book.recordings[activeVersion(s).recordingId]))
+  const atRandom = () => {
+    const any = anyOther(here, pieces.map((p) => scrapOf(p.scrapId)!))
+    if (any) add(any.id)
+  }
 
   function seek(e: MouseEvent & { currentTarget: HTMLElement }) {
     const box = e.currentTarget.getBoundingClientRect()
@@ -364,8 +373,9 @@
   </ol>
 
   {#if groups.length}
-    <select aria-label="Add an idea" value="" onchange={(e) => { if (e.currentTarget.value) add(e.currentTarget.value); e.currentTarget.value = '' }}>
+    <select aria-label="Add an idea" value="" onchange={(e) => { const id = e.currentTarget.value; e.currentTarget.value = ''; if (id === 'any') atRandom(); else if (id) add(id) }}>
       <option value="">Add an idea…</option>
+      {#if anyOther(here, pieces.map((p) => scrapOf(p.scrapId)!))}<option value="any">Any one, at random</option>{/if}
       {#each groups as g (g.name)}
         <optgroup label={g.name}>
           {#each g.scraps as s (s.id)}<option value={s.id}>{title(s)}</option>{/each}

@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { activeVersion, KIND_NAMES, type Scrap } from '../core/model'
   import { importSong } from '../platform/songfile'
   import Arrangements from './Arrangements.svelte'
+  import OldIdea from './OldIdea.svelte'
+  import { bringUp, digOut, recall } from './recall.svelte'
   import { attempt, book, changed, clock, hearScrap, heard, refresh, scrapsIn, songOf, title, when } from './store.svelte'
   import SyncBar from './SyncBar.svelte'
   import TapeDeck from './TapeDeck.svelte'
@@ -30,6 +33,15 @@
       .filter((s) => (only === '' ? true : only === 'ideas' ? !songOf(s) : s.tags.includes(only)))
       .filter((s) => text.trim().toLowerCase().split(/\s+/).every((w) => words(s).includes(w))),
   )
+  /** Those that can be played: the sound of one may still be on its way from another device. */
+  const here = $derived(book.scraps.filter((s) => book.recordings[activeVersion(s).recordingId]))
+  const old = $derived(here.find((s) => s.id === recall.up?.id))
+  // Also when the app is come back to, as a phone may keep it open for days.
+  const remind = () => {
+    if (document.visibilityState === 'visible') bringUp(here)
+  }
+  onMount(remind)
+
   const length = (s: Scrap) => {
     const r = book.recordings[activeVersion(s).recordingId]
     return r ? clock(r.length / r.sampleRate) : 'on its way'
@@ -40,6 +52,8 @@
     void hearScrap(s)
   }
 </script>
+
+<svelte:document onvisibilitychange={remind} />
 
 <main>
   <header>
@@ -64,9 +78,12 @@
         </TapeDeck>
       </section>
 
+      {#if old}<OldIdea scrap={old} scraps={here} onplay={() => toggle(old)} />{/if}
+
       <section aria-labelledby="ideas-heading">
         <div class="row">
           <h2 id="ideas-heading" class="grow">Ideas</h2>
+          {#if here.length > 1 && !old}<button class="quiet" title="One you have not looked at for a while" onclick={() => digOut(here)}>Dig one out</button>{/if}
           {#if book.scraps.length > 1}<a class="try" href="#/try">Try some together</a>{/if}
         </div>
         {#if scraps.length}

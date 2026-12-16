@@ -5,12 +5,14 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
+* 0.8.0: old ideas are brought up again, which finishes piece C, and with it A to C. Made on the branch `recall`, from 0.7.0, and
+  released from `main`. The user asked for this release too.
 * 0.7.0: a scrap can go round under another, and arrangements can be kept. That finishes piece B and the first half of C.
   It was made on the branch `arrangements`, from 0.6.1, and released from `main`.
 * 0.6.1 includes the cassette deck, live spectrum display, and lyrics and notes on paper scraps. Edit a scrap's
   lyrics in “A few words”. The home page shows lyric previews and song pages show the words with the recording.
 * 0.6.0 added key and speed changes for recordings and trying scraps together (piece B in `plan.md`).
-* The user asked for the 0.7.0 release. Ask before committing, pushing or releasing subsequent work.
+* Ask before committing, pushing or releasing subsequent work.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
@@ -116,7 +118,7 @@ tries two scraps together on a 360px screen and listens to the speakers. Not tri
 * A loose take is heard as a tune until the user says what it is, so a strum not filed yet fits badly.
 * The first play of a trial waits for the shifting: 3.4 s for 55 s of sound on the laptop. Not known for a phone.
 
-## What C came to so far (0.7.0, 2026-12-16)
+## What C came to (0.7.0 and 0.8.0, 2026-12-16)
 
 Going round:
 
@@ -137,8 +139,21 @@ Arrangements:
 * Keeping files any loose take in it as an idea.
 * A song file has the song's arrangements, and any scraps they use from elsewhere.
 
+Old ideas (0.8.0):
+
+* The first page shows one idea a day at most, on paper under the deck, if one has been left alone for 14 days (`REST`). It stays
+  for the day, or until it is put away. "Dig one out" and "Another" do the same at any time, for ideas of any age.
+* The order is strictly by how long each has waited, and being brought up counts. `recall.ts` has the choice and
+  `recall.svelte.ts` what this device remembers. Opening a scrap's page or playing it anywhere counts as looking at it. Opening the
+  song it is in does not.
+* Loose takes are included. An idea whose sound has not arrived yet is not.
+* "Try it with something" puts it on the bench with an idea picked at random, not fitted. "Any one, at random" does that on the
+  Try page. Undo brings back what was there.
+
 Decided without asking, and easy to change if the user disagrees:
 
+* Two weeks, and once a day. No notification on the phone.
+* An idea looked at on the phone may still be brought up on the laptop, as that is not synced. Changes to an idea are, and count.
 * An arrangement is tied to the take that was heard, but not to that take's settings. Transposing the scrap later is heard in
   it. If that loses somebody a find, keep a copy of `edits` on the piece.
 * Deleting a scrap takes it out of what its arrangements show. The question before deleting names them. The piece itself stays,
@@ -155,13 +170,15 @@ measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, an
   first and the riff keeps to it.
 * If a round is not whole bars, what comes after it lines up with bars counted from the first time round, not the last.
 * The search box on the first page does not look through arrangements.
+* An idea changed on a device whose clock is wrong, and ahead, is not brought up until that time has passed.
+* Ideas from before 0.8.0 count from when they were last changed. The first can come up by itself 14 days after that.
 
 ## Next
 
 1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`. Better still, two
    real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
-2. The rest of C: old ideas brought up again now and then. The user's words: "never forgetting those little ideas".
-3. Then what is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
+2. What is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
+3. Without one, the parts of M2 that need no recording: chord shapes with a capo, or adding and moving a chord.
 
 ## Known and left alone
 
@@ -183,7 +200,7 @@ Notes and chords:
 
 ## Later: a strummed recording becomes a chord chart
 
-Wanted, but after A to C. Start with a real strum recording of the user's.
+Wanted, and next, now that A to C are done. Start with a real strum recording of the user's.
 
 * Read play-back's `lib/dsp/chroma.dart` (`chordMatchScore`, `bestChordMatch`) and sam's `analysis/chords.py`. Both are on
   the author's machine only.
@@ -198,7 +215,7 @@ Wanted, but after A to C. Start with a real strum recording of the user's.
 
 1. How a shifted voice sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.7.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.8.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the suggested chords sound right.
 4. Whether sync works on the real phone with Syncthing.
 

@@ -50,6 +50,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
+| `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
@@ -111,6 +112,10 @@ anything on it. So `Local.scraps()` and `swapScrap` must leave loose ones out.
 
 **Deleting a song keeps its scraps and arrangements**, among the ideas. Deleting a scrap deletes its audio, unless another scrap uses
 it. Removing a version keeps its audio as a loose take. A scrap always keeps its last version.
+
+**Every idea comes up before any comes up twice** (`longestWaiting`). Being brought up counts as a turn, so no random choice or
+weighting there: that would let one be forgotten. Call `attend` from anything new that opens or plays a scrap. What has been looked at
+is kept in `localStorage`, not on the scrap and not synced, as looking changes nothing and must not move `updatedAt`.
 
 **Never hardcode a sample rate.** Take it from the `AudioContext` that recorded. play-back's ancestor assumed
 44100 on a 48000 device and every note came out about 1.5 semitones off.
@@ -224,6 +229,8 @@ estimate once and silently emptied about half of all takes.
 
 * Arrangements (0.7.0): unit tests, 4000 random sync histories in which no layout is lost, and the end-to-end run. Nobody has
   used them.
+
+* Old ideas (0.8.0): unit tests and the end-to-end run, with the clock put forward a month. Nobody has used them.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8 and as F, its neighbour, for 7. One of the thresholds was chosen on that same

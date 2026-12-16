@@ -51,6 +51,8 @@ Then open http://localhost:5173 in Chrome or Edge.
   as that decides how it is listened to.
 * *Go round* repeats an idea for as long as the ones it plays with. If it starts again too early or too late, change the
   length of each time under *Adjust*.
+* Once a day, the first page brings up an idea you have not looked at for two weeks or more. *Dig one out* does it whenever you
+  like. *Try it with something* puts it beside any other idea, which is sometimes how songs start.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
   like. *Play with chords* plays your own recording over them.
 

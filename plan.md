@@ -141,7 +141,8 @@ agree about anything. These three come before what is left of M2, and in this or
 
 - [x] Keep an arrangement beside others, and say what a scrap is in it: verse, chorus, bridge. The same scrap may be
       the chorus in one and the bridge in another. Synced, and in song files (0.7.0, not yet tried by a person)
-- [ ] Old ideas brought up again now and then
+- [x] Old ideas brought up again now and then: one a day at most, or when asked for, with any other idea to try it with
+      (0.8.0, not yet tried by a person)
 
 ### M3: timing and tuning of the audio itself
 

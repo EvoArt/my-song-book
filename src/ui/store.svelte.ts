@@ -9,6 +9,7 @@ import {
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
 import { play, stop } from '../platform/player'
+import { attend } from './recall.svelte'
 
 export const book = $state({
   songs: [] as Song[],
@@ -203,6 +204,7 @@ export const hearScrap = (scrap: Scrap) =>
     const r = await loadRecording(activeVersion(scrap).recordingId)
     if (!r) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
+    attend(scrap.id)
     const shift = shiftOf(activeVersion(scrap).edits)
     await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate, shift, voice: scrap.kind === 'tune' }], () => {
       if (heard.id === scrap.id) heard.id = ''

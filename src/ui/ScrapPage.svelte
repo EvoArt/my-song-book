@@ -4,6 +4,7 @@
   import { copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind } from '../core/model'
   import { stop } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
+  import { attend } from './recall.svelte'
   import ScrapCard from './ScrapCard.svelte'
   import { arrangementTitle, attempt, book, forgetScrap, save, songOf, title } from './store.svelte'
   import { tryWith } from './trial.svelte'
@@ -11,7 +12,10 @@
   let { scrap, onrecord }: { scrap: Scrap; onrecord: () => void } = $props()
   let tag = $state('')
 
-  onMount(() => stop)
+  onMount(() => {
+    attend(scrap.id)
+    return stop
+  })
 
   const song = $derived(songOf(scrap))
   const back = $derived(song ? `#/song/${song.id}` : '#/')

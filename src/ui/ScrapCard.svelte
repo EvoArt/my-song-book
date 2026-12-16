@@ -16,6 +16,7 @@
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
   import TapeDeck from './TapeDeck.svelte'
+  import { attend } from './recall.svelte'
   import { attempt, book, save, title } from './store.svelte'
 
   /** `linked`: the name is shown, and leads to the scrap's own page. */
@@ -265,6 +266,7 @@
       }
 
       playing = what
+      attend(scrap.id)
       const now = await play(
         layers,
         () => {
