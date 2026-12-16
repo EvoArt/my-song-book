@@ -5,3 +5,4 @@ dist-apk/
 .e2e/
 *.local
 .shift/
+.trial/

@@ -41,15 +41,17 @@ export function rankKeys(notes: WrittenNote[]): { key: Key; score: number }[] {
   const weight = new Array(12).fill(0)
   // Square root: one long held note should count for more than a short one, but not for ten of them.
   for (const n of notes) weight[pc(n.pitch)] += Math.sqrt(n.length)
+  const [first, last] = [notes[0], notes[notes.length - 1]]
+  return rankChroma(weight, ({ tonic }) => (last && pc(last.pitch) === tonic ? LAST_NOTE : 0) + (first && pc(first.pitch) === tonic ? FIRST_NOTE : 0))
+}
+
+/** The same, from how much there is of each pitch class. `hint` is added to a key's score. */
+export function rankChroma(weight: number[], hint: (key: Key) => number = () => 0): { key: Key; score: number }[] {
   const out: { key: Key; score: number }[] = []
   for (const mode of ['major', 'minor'] as const) {
     for (let tonic = 0; tonic < 12; tonic++) {
-      let score = notes.length ? correlate(weight.map((_, i) => weight[pc(i + tonic)]), PROFILE[mode]) : 0
-      if (notes.length) {
-        if (pc(notes[notes.length - 1].pitch) === tonic) score += LAST_NOTE
-        if (pc(notes[0].pitch) === tonic) score += FIRST_NOTE
-      }
-      out.push({ key: { tonic, mode }, score })
+      const key = { tonic, mode }
+      out.push({ key, score: correlate(weight.map((_, i) => weight[pc(i + tonic)]), PROFILE[mode]) + hint(key) })
     }
   }
   return out.sort((a, b) => b.score - a.score)

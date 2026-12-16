@@ -1,14 +1,15 @@
-# Handover, 2026-12-13
+# Handover, 2026-12-16
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
-* 0.5.0 is released from `main`: piece A, scraps stand on their own. Ask before committing, pushing or releasing
-  anything after it. That approval was for 0.5.0 only.
-* The first item of B, shifting a recording's key and speed, is built on top of it and **not committed**. The version is
-  still 0.5.0. See "What B1 came to" below.
+* 0.6.0 is released from `main`: key and speed of a recording, and trying scraps together (piece B in `plan.md`). The
+  user asked for that release. Ask before committing, pushing or releasing anything after it.
+* A restyle of the whole look (paper, a cassette deck with a spectrum meter) was being made by another session in the
+  main folder at the same time, uncommitted, and is not in 0.6.0. It still has to be merged with it. It does not know
+  `TryPage.svelte`, which uses the old colours and will need the same treatment.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
@@ -67,55 +68,61 @@ idea.
 * The home list may get long. Nothing pages or groups it.
 * `relist` reads every recording's description after each save. Fine for hundreds; not measured beyond that.
 
-## What B1 came to (2026-12-13, uncommitted)
+## What B came to (0.6.0, 2026-12-16)
 
-* `signalsmith-stretch` 1.3.2 is a dependency. It is imported lazily, so it costs nothing until something is shifted. Its
-  worklet loads from its own file (`signalsmith-stretch?url`, built as `assets/SignalsmithStretch-….mjs`), not a blob
-  URL. Capacitor serves `.mjs` as JavaScript (`WebViewLocalServer.java`), and the service worker now caches `.mjs` too.
-* `Edits.speed` is new; absent means 1. `transpose` now also moves the recording when it plays. `shiftOf(edits)` in
-  `model.ts` turns a version into `{ semitones, rate }`. Nothing else in the data changed, so sync and song files carry
-  it as part of the version without any change.
-* `player.ts`: a layer with a shift goes through a stretch node, with formant compensation when it is a voice (a scrap of
-  kind tune). An unshifted layer plays as before. `play` takes `from`, seconds of playing to skip. One clock node says
-  when everything has finished. Stretch nodes are pooled, and the context is suspended when nothing plays. `render`
-  does the same offline, for measuring.
-* The scrap card has Transpose and Speed for every kind of scrap when editing, strums and beats included. Pressing
-  either while something plays carries on from the same place, shifted. Written tune, chords and "Play both" all follow
-  the same key and speed, and the score's tempo mark is the speed it plays at. The list's play buttons follow it too.
-* Undo covers both, since they are edits.
+Key and speed of one recording:
+
+* `signalsmith-stretch` 1.3.2, imported lazily. Its worklet loads from its own file (`signalsmith-stretch?url`), not a blob
+  URL. Capacitor serves `.mjs` as JavaScript, and the service worker caches `.mjs` too.
+* `Edits.speed` is new; absent means 1. `transpose` now also moves the recording. `shiftOf(edits)` turns a version into
+  `{ semitones, rate }`. Sync and song files carry it as part of the version, without any change.
+* `play` takes `from`, seconds of playing to skip. Stretch nodes are pooled, and the context is suspended when nothing
+  plays. A voice (a scrap of kind tune) gets formant compensation.
+* As first built, every shifted take was silent. See "Give a stretch node one change at a time" in `CLAUDE.md`.
+
+Trying scraps together (`#/try`, from the first page, a song or a scrap):
+
+* A trial is a list of pieces. Each plays after the one before or on top of it. `layOut` in `trial.ts` gives every piece a
+  shift and a start; the page draws that and `mix.ts` plays it. Nothing is stored in a scrap, or synced.
+* The fit has three parts for each piece: key, speed and start. All are off until the user presses "Fit them together".
+  Any can be switched off or nudged. The others are fitted to the first, or to whichever the user says.
+* Key: the fewest semitones that give both the same notes, so a minor key fits its relative major. Tuning is matched too.
+  Speed: the smallest change that makes the beats agree, at half or double if need be. Start: on the other's bar line.
+* A change while it plays mixes again and goes on from the same place in the music (`carryOn`).
+* `listen` now also returns `rough` (`strum.ts`): where the sound is, when it is struck, how much of each pitch class.
+  `LISTENING_VERSION` is 2, so every recording is listened to once more, when it is next needed.
+* A strum's beat is found by `findRhythm`, from its attacks, with the first stroke taken to be on the one. Its key is the
+  best match to its pitch classes.
 
 Decided without asking, and easy to change if the user disagrees:
 
 * Transpose moves the voice as well as the page. Someone who transposes only to get easier tab will hear their voice
   move. A capo option (M2) would be the answer to that, not a second key control.
-* Speeds go in steps: 50, 60, 70, 75, 80 … 95, 100, 105 … 125, 133, 150, 175, 200%.
+* A trial starts with the scraps as they are, not fitted.
+* Scraps in a trial are brought to about the same loudness, by their peaks.
+* There is one trial at a time. "Try them together" on a song replaces it, and Undo brings the old one back.
 
-How it was checked:
+How it was checked: see the measurements in `CLAUDE.md`, and `npm run measure:strum` and `measure:trial`. The end-to-end run
+tries two scraps together on a 360px screen and listens to the speakers. Not tried: Android, and any human ear.
 
-* `npm run measure:shift`: a synthetic Ode to Joy hum shifted seven ways (−7 to +3 semitones, 80% to 150%) in Edge, read
-  back by `listen`. Every pitch moved by exactly the shift, the rhythm and tuning were unchanged, and the first note
-  started within 10 ms of where it should. At 150% it is read freely at half tempo, the known 140 bpm ambiguity. The WAVs
-  are in `.shift/`, with a real singer from sam's stem shifted four ways. **Nobody has listened to them yet.**
-* `npm run e2e` now changes the speed twice while the recording plays and checks it goes on playing, and plays a
-  transposed take on the phone while offline. It found a real bug: a quick second tap stopped playback, as it came while
-  the first was still starting again.
-* `npm test`, `npm run check`.
-* Not tried: Android. Whether a phone keeps up with the stretch, and how long the first shifted play takes to start
-  there, are unknown.
+## Known and left alone, from B
 
-## Next: the rest of B, playing scraps together
+* One speed cannot follow a hum that speeds up. Such a tune comes in right and drifts off the other's beat. Gridding (M3)
+  is the answer: the beat maps to warp by are there.
+* The key of a strum is sometimes a neighbour of the right one, a fifth away. There is nowhere to correct the key or tempo
+  of a strum, as its card has no such controls. In a trial it can be nudged.
+* A loose take is heard as a tune until the user says what it is, so a strum not filed yet fits badly.
+* The first play of a trial waits for the shifting: 3.4 s for 55 s of sound on the laptop. Not known for a phone.
+* A piece cannot be repeated, short of adding it again, and that puts it after the whole stack. So a two-bar riff cannot
+  go round under a tune yet. It is in `plan.md`.
 
-Before building more on the stretch, have the user listen to `.shift/` and to a shifted take of their own. How natural a
-shifted voice or guitar sounds is the biggest unknown.
+## Next
 
-* Trying scraps together, one after another or on top of each other, wants `play` to start layers at different times.
-  Today all layers start together, and `from` skips the same amount in each. A `start` per layer is the next change.
-* Nudging while two scraps play would be smoother with the stretch's own `schedule` than with stopping and starting
-  again, which is what the card does now. The node can change `rate` and `semitones` as it plays.
-* A fit for a hum can start from what `listen` and `write` already give: key, tempo and beat map. A strum gives none of
-  those yet.
-* A fit is not a change to a scrap ("the scraps themselves are not changed"), so it should not be written into
-  `edits.transpose` or `edits.speed`. It belongs to the arrangement, piece C, or to a trial that is never saved.
+1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`. Better still, two
+   real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
+2. Repeating a short piece under a long one.
+3. Piece C: keeping an arrangement. A trial is nearly one already. `Trial` is plain data, so it can become a synced thing
+   with a name and a role for each piece (verse, chorus, bridge). It needs its own ledger kind, like songs and scraps.
 
 ## Known and left alone
 
@@ -137,21 +144,22 @@ Notes and chords:
 
 ## Later: a strummed recording becomes a chord chart
 
-Wanted, but after A to C. Start with a real strum recording.
+Wanted, but after A to C. Start with a real strum recording of the user's.
 
 * Read play-back's `lib/dsp/chroma.dart` (`chordMatchScore`, `bestChordMatch`) and sam's `analysis/chords.py`. Both are on
   the author's machine only.
-* `findRhythm` takes single notes, so a strum needs its own beat map, from attacks. `findAttacks` in `notes.ts` is a start.
-* Chroma and attacks depend only on the audio, so they belong in `listen`, which is not told what kind of take it has.
+* `strum.ts` already gives a strum's attacks, and the pitch classes of the whole take. `strumRhythm` in `trial.ts` gives the
+  beat. A chart needs the pitch classes beat by beat instead, which depend only on the audio and so belong in `listen`.
   Choosing chords depends on the key, so it belongs in `write`.
+* `realGuitar` in `tools/sam.mjs` is a real strummed guitar to measure with, and sam has its chords.
 * Save the chart in `edits.chords`, as suggestions are, and let a corrected one win over the analysis.
 * Test with wide six-string voicings, which broke play-back. `voicing` in `chords.ts` only makes ones near the nut.
 
 ## Waiting on the user
 
-1. How the shifted voice in `.shift/` sounds, and a shifted take of their own.
+1. How a shifted voice sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.5.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.6.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the suggested chords sound right.
 4. Whether sync works on the real phone with Syncthing.
 
@@ -163,5 +171,9 @@ Wanted, but after A to C. Start with a real strum recording.
 * `\ks` for a minor key is named by its own tonic, not its relative major.
 * In the end-to-end run, compare widths with the viewport, not `innerWidth`, which grows with content that is too wide.
 * The system's folder window cannot be worked from the end-to-end run. A folder inside the browser stands in for it.
+* The end-to-end run uses port 4179 and the one after. `E2E_PORT` moves it, if another session is running its own.
+* Its microphone is a file that starts when the microphone opens. On a busy machine the first recording can start late and
+  cut the first note, which then shows as a failure much further on. That is why the hum starts with 2.5 s of nothing.
+* `test/fixtures/ode-0.4.0.songbook.zip` has only a quarter of a second of sound in it.
 * Another session may be working in this folder at the same time. It has happened. Look at `git status` before you start,
   and again before you commit.

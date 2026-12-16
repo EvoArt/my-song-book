@@ -43,7 +43,7 @@ async function stretchNode(ctx: AudioContext): Promise<StretchNode> {
 }
 
 /** The stretch node reads its input at the context's rate, so a recording made at another one is converted first. */
-async function atRate(samples: Float32Array<ArrayBuffer>, from: number, to: number): Promise<Float32Array<ArrayBuffer>> {
+export async function atRate(samples: Float32Array<ArrayBuffer>, from: number, to: number): Promise<Float32Array<ArrayBuffer>> {
   if (from === to) return samples
   const offline = new OfflineAudioContext(1, Math.ceil((samples.length * to) / from), to)
   const buffer = offline.createBuffer(1, samples.length, from)
@@ -55,7 +55,7 @@ async function atRate(samples: Float32Array<ArrayBuffer>, from: number, to: numb
   return (await offline.startRendering()).getChannelData(0)
 }
 
-/** A layer as it would be heard, worked out faster than it plays. For measuring how a shift sounds. */
+/** A layer as it would be heard, at its own sample rate, worked out faster than it plays. For trials, and for measuring. */
 export async function render(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
   const { samples, sampleRate, shift = { semitones: 0, rate: 1 } } = layer
   const { default: create } = await import('signalsmith-stretch')

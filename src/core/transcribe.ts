@@ -2,6 +2,7 @@
 
 import { findNotes } from './dsp/notes'
 import { trackPitch } from './dsp/pitch'
+import { roughly, type Rough } from './dsp/strum'
 import type { Edits, HeardNote, Key, Transcription, WrittenChord, WrittenNote } from './model'
 import { placeChords, transposeChords } from './music/harmony'
 import { rankKeys, transposeKey } from './music/key'
@@ -13,11 +14,13 @@ export interface Listening {
   heard: HeardNote[]
   /** Cents from A = 440. */
   tuning: number
+  /** What can be told of any sound, whether or not it is a tune. */
+  rough: Rough
 }
 
 export function listen(samples: Float32Array, sampleRate: number): Listening {
   const { notes, tuning } = findNotes(trackPitch(samples, sampleRate))
-  return { heard: notes, tuning: Math.round(tuning * 100) }
+  return { heard: notes, tuning: Math.round(tuning * 100), rough: roughly(samples, sampleRate) }
 }
 
 /** The quick half: what the notes mean under the current settings. */

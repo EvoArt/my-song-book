@@ -9,5 +9,6 @@ import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const root = realpathSync.native(fileURLToPath(new URL('..', import.meta.url))).replace(/^[a-z]:/, (d) => d.toUpperCase())
-const run = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', ...process.argv.slice(2)], { cwd: root, stdio: 'inherit' })
+// Tests that make and hear a whole tune take seconds, and more than the usual five on a busy machine.
+const run = spawnSync(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--testTimeout=60000', ...process.argv.slice(2)], { cwd: root, stdio: 'inherit' })
 process.exit(run.status ?? 1)

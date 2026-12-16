@@ -3,6 +3,9 @@
 A songwriting notebook. Hum a tune and it becomes the start of a song: music notation, guitar tab and a suggested
 key, which you can transpose and play back. Record more parts, or more versions of a part, and keep the best.
 
+Ideas do not have to match. Put two of them together, one after the other or one on top of the other, and the app can
+shift one to the other's key, speed and beat. The recordings themselves never change.
+
 Everything runs on your own device. There is no account, and nothing is uploaded. If you want the same songs on your
 phone and laptop, [they can share a folder](docs/sync.md).
 
@@ -42,6 +45,9 @@ Then open http://localhost:5173 in Chrome or Edge.
 * If a note is wrong, tap it in the music. You can change its pitch or timing, split it, join it or delete it. On a
   computer, the arrow keys, Delete and Ctrl+Z work too.
 * If the bars start in the wrong place, move the bar line, also under *Edit*.
+* To try ideas together, choose *Try some together* on the first page. *Fit them together* matches key, speed and beat,
+  and *Adjust* changes or switches off any part of that. Say what each idea is (tune, strumming or beat) when you file it,
+  as that decides how it is listened to.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
   like. *Play with chords* plays your own recording over them.
 

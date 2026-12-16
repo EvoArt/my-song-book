@@ -127,13 +127,14 @@ agree about anything. These three come before what is left of M2, and in this or
 **B. Playing with them**
 
 - [x] Shift a recording's key and speed, each without the other, with signalsmith-stretch (MIT). Transpose moves the
-      recording too, and speed is a setting on the version; both can be changed while it plays (built 2026-12-13, not
+      recording too, and speed is a setting on the version; both can be changed while it plays (released in 0.6.0, not
       yet heard by a person)
-- [ ] Try scraps together: one after another, or one on top of another, in any order, quickly, without committing to
-      anything. The scraps themselves are not changed
-- [ ] The app offers a fit: key, speed, and where one starts against the other. Every bit of it can be nudged by hand or
+- [x] Try scraps together: one after another, or one on top of another, in any order, quickly, without committing to
+      anything. The scraps themselves are not changed (released as 0.6.0 on 2026-12-16, not yet tried by a person)
+- [x] The app offers a fit: key, speed, and where one starts against the other. Every bit of it can be nudged by hand or
       switched off
-- [ ] Key and tempo of a strum, as far as a fit needs them. The full chord chart can come later
+- [x] Key and tempo of a strum, as far as a fit needs them. The full chord chart can come later
+- [ ] Repeat a short one, so that a two-bar riff can go round under a whole tune
 
 **C. Keeping what works**
 

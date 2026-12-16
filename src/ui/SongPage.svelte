@@ -6,6 +6,7 @@
   import { giveSong } from '../platform/songfile'
   import ScrapCard from './ScrapCard.svelte'
   import { attempt, book, forgetSong, save, scrapsIn, songOf, title } from './store.svelte'
+  import { tryThese } from './trial.svelte'
 
   let { song, onrecord }: { song: Song; onrecord: () => void } = $props()
 
@@ -52,6 +53,7 @@
   {/if}
 
   <footer class="row">
+    {#if scraps.length > 1}<button onclick={() => { tryThese(scraps); location.hash = '#/try' }}>Try them together</button>{/if}
     <button onclick={exportSong}>{isApp ? 'Send song' : 'Save as a file'}</button>
     <button class="quiet danger" onclick={remove}>Delete song</button>
   </footer>

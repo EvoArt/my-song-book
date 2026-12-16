@@ -44,7 +44,10 @@
   </div>
 
   <section aria-labelledby="ideas-heading">
-    <h2 id="ideas-heading">Ideas</h2>
+    <div class="row">
+      <h2 id="ideas-heading" class="grow">Ideas</h2>
+      {#if book.scraps.length > 1}<a class="try" href="#/try">Try some together</a>{/if}
+    </div>
     {#if book.scraps.length}
       <input class="field find" type="search" placeholder="Find by name, words, tag or song" aria-label="Find an idea" bind:value={text} />
       <div class="chips" role="group" aria-label="Show">
@@ -112,6 +115,7 @@
   .record:hover:not(:disabled) { border-color: var(--rec); }
   .record:active span { transform: scale(0.92); }
   .find { width: 100%; }
+  .try { padding: 8px 0; color: var(--accent); }
   .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
   .chips button { flex: none; min-height: 34px; padding: 4px 12px; border-radius: 17px; font-size: 0.875rem; }
   ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }

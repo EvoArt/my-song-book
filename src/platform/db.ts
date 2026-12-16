@@ -6,7 +6,7 @@ import { recordingsUsed, type Id, type Recording, type RecordingInfo, type Scrap
 import type { Listening } from '../core/transcribe'
 
 /** Raise this whenever `listen` changes, so that old results are worked out again. */
-const LISTENING_VERSION = 1
+const LISTENING_VERSION = 2
 
 interface Schema extends DBSchema {
   /**
