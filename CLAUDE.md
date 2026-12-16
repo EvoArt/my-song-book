@@ -29,7 +29,9 @@ npm run apk       # builds the Android app into dist-apk/
 npm run phone     # builds, then opens the browser version on a phone plugged in by USB
 npm run measure        # how often synthetic tunes come back exactly right
 npm run measure:voice  # agreement with sam's analysis of a real vocal stem
+npm run measure:strum  # key and tempo of synthetic strums, and of a real guitar stem from sam
 npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
+npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
 ```
 
 Run Vitest through these scripts. Called directly from a terminal whose path starts with a lowercase `c:` it
@@ -46,6 +48,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
+| `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, mixing down |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
 | `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
@@ -74,6 +77,18 @@ only the page. `speed` is how fast it plays; `tempo` is how the take is read, an
 **The stretch worklet loads from its own file** (`moduleUrl`), not the blob URL the library would make, which a web view
 may refuse. A stretch node works on silence for as long as it exists, so nodes are kept and used again, and the audio
 context is suspended when nothing plays.
+
+**Give a stretch node one change at a time.** `schedule` forgets every change still to come, so scheduling a start and
+then a stop cancels the start and plays nothing. Every shifted take was silent because of that, while every test passed: the
+cursor follows the clock, not the sound. The end-to-end run now listens to the speakers (`audible`). Use it for anything new
+that plays.
+
+**A trial changes no scrap.** The fit and the nudges are on its pieces (`trial.ts`), never in `Edits`. It is kept in
+`localStorage` so that a find is not lost, and is not synced. Nothing is fitted until the user asks, and every change goes
+through `change` in `trial.svelte.ts`, which is what makes Undo work.
+
+**A trial is mixed before it plays** (`mix.ts`), with shifted pieces rendered offline and kept. Live stretch nodes would cost
+a phone one each, all the time, and could not be given their starts in advance.
 
 **A loose take is shown as a scrap but not stored as one.** `looseScrap` makes one up, marked `loose`, for each
 recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
@@ -184,6 +199,14 @@ estimate once and silently emptied about half of all takes.
 * Shifting (2026-12-13): a synthetic hum shifted by −7 to +3 semitones and 80% to 150% speed, in Edge, comes back from
   `listen` with every pitch moved by exactly the shift, the same rhythm and the same tuning, and starts within 10 ms of
   where it should. Nobody has listened to it, and how natural a shifted voice or guitar sounds is still the open question.
+
+* Fitting (2026-12-16): four synthetic hums fitted to synthetic strums come back from `listen` in the strum's key, at its
+  tempo, within 5 cents of its tuning. Their notes are 55 to 110 ms (RMS) off its beats, because the hums speed up by 8%
+  and one speed cannot follow that. Nobody has listened to a fit.
+
+* Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
+  key came out as C, which is right, for 8 and as F, its neighbour, for 7. One of the thresholds was chosen on that same
+  song. Where the bar starts is assumed, not heard: the first stroke is taken to be on the one.
 
 * Synthetic hums (30 cents sharp, vibrato, scoops, 18 ms of jitter, 8% tempo drift): every pitch, rhythm and key
   right, except that tunes of nearly all crotchets at 140 bpm are read at half speed. That is a true ambiguity,

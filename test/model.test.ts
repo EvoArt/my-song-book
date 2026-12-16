@@ -94,7 +94,7 @@ describe('songs from before scraps stood on their own', () => {
   test('correcting the key of one scrap leaves the others alone', () => {
     const { scraps } = convertSong(old)
     const [tune, strum] = scraps
-    const listening: Listening = { heard: [{ start: 0, end: 0.5, pitch: 60, cents: 0, level: 1 }, { start: 0.5, end: 1, pitch: 64, cents: 0, level: 1 }], tuning: 0 }
+    const listening: Listening = { heard: [{ start: 0, end: 0.5, pitch: 60, cents: 0, level: 1 }, { start: 0.5, end: 1, pitch: 64, cents: 0, level: 1 }], tuning: 0, rough: { from: 0, to: 1, attacks: [], chroma: [], tuning: 0 } }
     const keyOf = (edits: typeof tune.versions[0]['edits']) => sheetFor(edits, write(listening, edits)).key
     activeVersion(tune).edits.key = { tonic: 9, mode: 'minor' }
     activeVersion(tune).edits.transpose = 0

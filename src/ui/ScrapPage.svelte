@@ -4,6 +4,7 @@
   import { stop } from '../platform/player'
   import ScrapCard from './ScrapCard.svelte'
   import { attempt, book, forgetScrap, save, songOf, title } from './store.svelte'
+  import { tryWith } from './trial.svelte'
 
   let { scrap, onrecord }: { scrap: Scrap; onrecord: () => void } = $props()
   let tag = $state('')
@@ -106,6 +107,7 @@
         </label>
 
         <div class="row">
+          <button onclick={() => { tryWith(scrap); location.hash = '#/try' }}>Try with others</button>
           <button onclick={copy} title="A new idea with the same recording, to change separately">Copy</button>
           <button class="quiet danger" onclick={remove}>Delete</button>
         </div>

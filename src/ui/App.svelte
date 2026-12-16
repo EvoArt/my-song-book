@@ -8,6 +8,7 @@
   import Record from './Record.svelte'
   import ScrapPage from './ScrapPage.svelte'
   import SongPage from './SongPage.svelte'
+  import TryPage from './TryPage.svelte'
   import { attempt, book, changed, refresh } from './store.svelte'
   import { holdSync, startSync } from './sync.svelte'
 
@@ -65,6 +66,8 @@
   {#key scrap.id}
     <ScrapPage {scrap} onrecord={() => record({ songId: scrap.songId, scrapId: scrap.loose ? null : scrap.id })} />
   {/key}
+{:else if hash === '#/try'}
+  <TryPage />
 {:else}
   <Home onrecord={() => record({ songId: null, scrapId: null })} />
 {/if}
