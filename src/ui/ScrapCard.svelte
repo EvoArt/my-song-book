@@ -15,6 +15,7 @@
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
+  import TapeDeck from './TapeDeck.svelte'
   import { attempt, book, save, title } from './store.svelte'
 
   /** `linked`: the name is shown, and leads to the scrap's own page. */
@@ -285,7 +286,7 @@
 </script>
 
 <section class="card" aria-label={title(scrap)}>
-  <div class="row">
+  <div class="row version-row">
     {#if linked}
       <h2 class="grow"><a href="#/scrap/{scrap.id}">{title(scrap)}</a></h2>
     {:else}
@@ -309,26 +310,31 @@
     {/if}
   </div>
 
-  <div class="row">
-    <button class="primary" onclick={() => start('take')}>{playing === 'take' ? 'Stop' : 'Play recording'}</button>
-    {#if sheet?.notes.length}
-      <button onclick={() => start('tune')}>{playing === 'tune' ? 'Stop' : 'Play written tune'}</button>
-      {#if sheet.chords.length}
-        <button onclick={() => start('chords')} title="Your recording, with the chords strummed under it">
-          {playing === 'chords' ? 'Stop' : 'Play with chords'}
-        </button>
+  <div class="player" class:with-words={linked && scrap.words.trim()}>
+    <TapeDeck label={version.name} active={playing !== null} compact>
+      <button class="primary" onclick={() => start('take')}>{playing === 'take' ? 'Stop' : 'Play recording'}</button>
+      {#if sheet?.notes.length}
+        <button onclick={() => start('tune')}>{playing === 'tune' ? 'Stop' : 'Play written tune'}</button>
+        {#if sheet.chords.length}
+          <button onclick={() => start('chords')} title="Your recording, with the chords strummed under it">
+            {playing === 'chords' ? 'Stop' : 'Play with chords'}
+          </button>
+        {/if}
+        {#if editing}
+          <button onclick={() => start('both')} title="Both together, at the pitch you sang, to check the notes">
+            {playing === 'both' ? 'Stop' : 'Play both'}
+          </button>
+        {/if}
+        <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Music</button>
+        {#if editing}
+          <button aria-pressed={showChords} onclick={() => { showChords = !showChords; trying = null }}>Chords</button>
+        {/if}
       {/if}
-      {#if editing}
-        <button onclick={() => start('both')} title="Both together, at the pitch you sang, to check the notes">
-          {playing === 'both' ? 'Stop' : 'Play both'}
-        </button>
-      {/if}
-      <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Music</button>
-      {#if editing}
-        <button aria-pressed={showChords} onclick={() => { showChords = !showChords; trying = null }}>Chords</button>
-      {/if}
+      <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
+    </TapeDeck>
+    {#if linked && scrap.words.trim()}
+      <p class="paper-scrap words">{scrap.words}</p>
     {/if}
-    <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
   </div>
 
   {#if editing}
@@ -444,7 +450,14 @@
 <style>
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   h2 { min-width: min(8rem, 100%); overflow-wrap: anywhere; }
-  h2 a { color: inherit; }
+  h2 a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 4px; }
+  h2 a:hover { text-decoration-color: var(--accent); }
+  .version-row select { min-width: 0; }
+  .player { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-items: start; }
+  .words { margin: 6px 5px 0; font: 1rem/28px var(--hand); white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (min-width: 800px) {
+    .player.with-words { grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); }
+  }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .settings p { flex-basis: 100%; margin: 0; }
   /* The tune's own settings carry on the same band. */
@@ -454,5 +467,5 @@
   .settings div { display: flex; align-items: center; gap: 6px; }
   .settings span { font-size: 0.875rem; color: var(--muted); margin-right: 2px; }
   .settings button { min-width: 40px; padding-inline: 10px; }
-  output { min-width: 2.2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  output { min-width: 3ch; padding: 4px; border-radius: 3px; text-align: center; font-family: var(--mono); background: #efe3cf; }
 </style>

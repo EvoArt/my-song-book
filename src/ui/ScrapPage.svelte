@@ -57,75 +57,80 @@
   })
 </script>
 
-<main>
-  <header class="row">
-    <a class="back" href={back} aria-label={song ? `Back to ${song.title}` : 'All ideas'}>←</a>
-    <input class="title grow" aria-label="Name" placeholder={title(scrap)} bind:value={scrap.name} onchange={keep} />
-    <button class="rec" onclick={onrecord}><span></span>Record</button>
+<main class="detail-page">
+  <header class="row detail-header">
+    <a class="detail-back" href={back} aria-label={song ? `Back to ${song.title}` : 'All ideas'}>←</a>
+    <input class="detail-title grow" aria-label="Name" placeholder={title(scrap)} bind:value={scrap.name} onchange={keep} />
+    <button class="detail-rec" onclick={onrecord}><span class="record-dot"></span>Record</button>
   </header>
 
   {#if scrap.loose}
     <p class="small muted">A take that is not filed yet. Give it a name, a tag or a place, and it is kept among your ideas.</p>
   {/if}
 
-  <ScrapCard {scrap} />
+  <div class="scrap-layout">
+    <ScrapCard {scrap} />
 
-  <section class="card about" aria-label="About this idea">
-    <label>
-      <span>A few words</span>
-      <textarea class="field" rows="2" bind:value={scrap.words} onchange={keep} placeholder="What it is, what it might be for"></textarea>
-    </label>
+    <div class="scrap-sidebar">
+      <label class="paper-scrap lyrics">
+        <span class="label-type">A few words</span>
+        <textarea rows="4" bind:value={scrap.words} onchange={keep} placeholder="Lyrics, stray lines or notes…"></textarea>
+      </label>
+      <section class="card about" aria-label="About this idea">
+        <div class="row">
+          <span class="label">What is it?</span>
+          {#each Object.entries(KIND_NAMES) as [k, name] (k)}
+            <button aria-pressed={scrap.kind === k} onclick={() => setKind(k as ScrapKind)}>{name}</button>
+          {/each}
+        </div>
 
-    <div class="row">
-      <span class="label">What is it?</span>
-      {#each Object.entries(KIND_NAMES) as [k, name] (k)}
-        <button aria-pressed={scrap.kind === k} onclick={() => setKind(k as ScrapKind)}>{name}</button>
-      {/each}
+        <div class="row">
+          <span class="label">Tags</span>
+          {#each scrap.tags as t (t)}
+            <span class="tag">{t}<button class="quiet" aria-label="Take off the tag {t}" onclick={() => dropTag(t)}>×</button></span>
+          {/each}
+          <form class="row" onsubmit={(e) => { e.preventDefault(); addTag() }}>
+            <input class="field add" aria-label="New tag" placeholder="riff, chorus?, sad…" list="known-tags" bind:value={tag} />
+            <datalist id="known-tags">{#each known as t (t)}<option value={t}></option>{/each}</datalist>
+            <button disabled={!tag.trim()}>Add</button>
+          </form>
+        </div>
+
+        <label>
+          <span>Where it is</span>
+          <select value={song?.id ?? ''} onchange={(e) => move(e.currentTarget.value)}>
+            <option value="">With my ideas</option>
+            {#each book.songs as s (s.id)}<option value={s.id}>In {s.title}</option>{/each}
+            <option value="new">In a new song</option>
+          </select>
+        </label>
+
+        <div class="row">
+          <button onclick={copy} title="A new idea with the same recording, to change separately">Copy</button>
+          <button class="quiet danger" onclick={remove}>Delete</button>
+        </div>
+      </section>
     </div>
-
-    <div class="row">
-      <span class="label">Tags</span>
-      {#each scrap.tags as t (t)}
-        <span class="tag">{t}<button class="quiet" aria-label="Take off the tag {t}" onclick={() => dropTag(t)}>×</button></span>
-      {/each}
-      <form class="row" onsubmit={(e) => { e.preventDefault(); addTag() }}>
-        <input class="field add" aria-label="New tag" placeholder="riff, chorus?, sad…" list="known-tags" bind:value={tag} />
-        <datalist id="known-tags">{#each known as t (t)}<option value={t}></option>{/each}</datalist>
-        <button disabled={!tag.trim()}>Add</button>
-      </form>
-    </div>
-
-    <label>
-      <span>Where it is</span>
-      <select value={song?.id ?? ''} onchange={(e) => move(e.currentTarget.value)}>
-        <option value="">With my ideas</option>
-        {#each book.songs as s (s.id)}<option value={s.id}>In {s.title}</option>{/each}
-        <option value="new">In a new song</option>
-      </select>
-    </label>
-
-    <div class="row">
-      <button onclick={copy} title="A new idea with the same recording, to change separately">Copy</button>
-      <button class="quiet danger" onclick={remove}>Delete</button>
-    </div>
-  </section>
+  </div>
 </main>
 
 <style>
-  main { max-width: 1080px; margin: 0 auto; padding: 12px 16px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  header { flex-wrap: nowrap; min-width: 0; position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bg); }
-  .back { padding: 6px 10px; font-size: 1.4rem; color: inherit; text-decoration: none; }
-  .title { min-width: 0; font-size: 1.35rem; font-weight: 600; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; }
-  .title:hover, .title:focus { border-color: var(--line); background: var(--card); }
-  .rec { display: flex; align-items: center; gap: 8px; }
-  .rec span { width: 14px; height: 14px; border-radius: 50%; background: var(--rec); }
+  .scrap-layout, .scrap-sidebar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+  .lyrics { margin: 8px 3px 0; }
+  .lyrics textarea {
+    width: 100%; padding: 0 0 0 2px; border: 0; border-radius: 2px; background: transparent;
+    color: inherit; font: 1rem/28px var(--hand); resize: vertical;
+  }
+  .lyrics textarea::placeholder { color: #6f583d; }
   .about { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
   label { display: grid; gap: 4px; }
-  label span, .label { font-size: 0.875rem; color: var(--muted); }
+  .about label span, .label { font-size: 0.875rem; color: var(--muted); }
   .label { min-width: 5.5rem; }
-  textarea { width: 100%; resize: vertical; font: inherit; color: var(--ink); }
   select { width: 100%; }
-  .tag { display: inline-flex; align-items: center; padding-left: 12px; border: 1px solid var(--accent); border-radius: 17px; color: var(--accent); font-size: 0.875rem; }
+  .tag { display: inline-flex; max-width: 100%; align-items: center; padding-left: 10px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-size: 0.875rem; overflow-wrap: anywhere; }
   .tag button { min-height: 32px; padding: 0 10px; color: inherit; }
   .add { width: 11rem; }
+  @media (min-width: 900px) {
+    .scrap-layout { grid-template-columns: minmax(0, 1fr) minmax(17rem, 29%); }
+  }
 </style>

@@ -127,7 +127,8 @@
 <style>
   dialog {
     width: min(460px, calc(100vw - 24px)); padding: 18px; color: var(--ink); background: var(--card);
-    border: 1px solid var(--line); border-radius: 14px;
+    border: 1px solid var(--line); border-top: 5px solid var(--accent); border-radius: 7px;
+    box-shadow: 0 10px 36px #2b231b55;
   }
   dialog::backdrop { background: rgb(0 0 0 / 0.45); }
   form { display: grid; gap: 16px; }

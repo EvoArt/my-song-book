@@ -25,6 +25,8 @@ export interface Playing {
 export const isShifted = (s?: Shift): s is Shift => !!s && (s.semitones !== 0 || s.rate !== 1)
 
 let context: AudioContext | null = null
+let spectrum: AnalyserNode | null = null
+const frequencyBins = new Uint8Array(1024)
 let stopCurrent: (() => void) | null = null
 /** Counts calls to `play`, so that one overtaken while it was getting ready does not start. */
 let plays = 0
@@ -33,6 +35,26 @@ const idle: StretchNode[] = []
 
 export function stop(): void {
   stopCurrent?.()
+}
+
+export const spectrumBands = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const
+
+/** Peak magnitude in the octave around each display frequency. The analyser passes audio through unchanged. */
+export function readSpectrum(levels: Uint8Array): void {
+  if (!spectrum || !stopCurrent) {
+    levels.fill(0)
+    return
+  }
+  spectrum.getByteFrequencyData(frequencyBins)
+  const binsPerHz = spectrum.fftSize / spectrum.context.sampleRate
+  for (let i = 0; i < spectrumBands.length; i++) {
+    const center = spectrumBands[i] * binsPerHz
+    const from = Math.max(1, Math.round(center / Math.SQRT2))
+    const to = Math.min(frequencyBins.length, Math.round(center * Math.SQRT2))
+    let peak = 0
+    for (let bin = from; bin < to; bin++) peak = Math.max(peak, frequencyBins[bin])
+    levels[i] = peak
+  }
 }
 
 async function stretchNode(ctx: AudioContext): Promise<StretchNode> {
@@ -83,6 +105,12 @@ export async function play(layers: Layer[], onEnd: () => void, from = 0): Promis
   const mine = ++plays
   context ??= new AudioContext()
   const ctx = context
+  if (!spectrum) {
+    spectrum = ctx.createAnalyser()
+    spectrum.fftSize = frequencyBins.length * 2
+    spectrum.connect(ctx.destination)
+  }
+  const output = spectrum
   await ctx.resume()
   const live = layers.filter((l) => l.samples.length)
   const nodes = await Promise.all(
@@ -115,7 +143,7 @@ export async function play(layers: Layer[], onEnd: () => void, from = 0): Promis
   live.forEach((layer, i) => {
     const gain = ctx.createGain()
     gain.gain.value = layer.gain ?? 1
-    gain.connect(ctx.destination)
+    gain.connect(output)
     const seconds = layer.samples.length / layer.sampleRate
     const node = nodes[i]
     if (node && layer.shift) {

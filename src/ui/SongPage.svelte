@@ -31,11 +31,11 @@
   })
 </script>
 
-<main>
-  <header class="row">
-    <a class="back" href="#/" aria-label="All ideas">←</a>
-    <input class="title grow" aria-label="Song title" bind:value={song.title} onchange={() => attempt(() => save(song))} />
-    <button class="rec" onclick={onrecord}><span></span>Record</button>
+<main class="detail-page">
+  <header class="row detail-header">
+    <a class="detail-back" href="#/" aria-label="All ideas">←</a>
+    <input class="detail-title grow" aria-label="Song title" bind:value={song.title} onchange={() => attempt(() => save(song))} />
+    <button class="detail-rec" onclick={onrecord}><span class="record-dot"></span>Record</button>
   </header>
 
   {#each scraps as scrap (scrap.id)}
@@ -58,13 +58,5 @@
 </main>
 
 <style>
-  /* minmax(0, …) so that a wide child is squeezed rather than widening the page. */
-  main { max-width: 1080px; margin: 0 auto; padding: 12px 16px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  header { flex-wrap: nowrap; min-width: 0; position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--bg); }
-  .back { padding: 6px 10px; font-size: 1.4rem; color: inherit; text-decoration: none; }
-  .title { min-width: 0; font-size: 1.35rem; font-weight: 600; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: none; }
-  .title:hover, .title:focus { border-color: var(--line); background: var(--card); }
-  .rec { display: flex; align-items: center; gap: 8px; }
-  .rec span { width: 14px; height: 14px; border-radius: 50%; background: var(--rec); }
   select { justify-self: start; max-width: 100%; }
 </style>

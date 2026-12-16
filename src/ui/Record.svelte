@@ -68,31 +68,54 @@
 <svelte:document onvisibilitychange={() => { if (isApp && document.hidden) void finish() }} />
 
 <div class="screen" role="dialog" aria-modal="true" aria-label="Recording">
-  {#if problem}
-    <p class="problem" role="alert">{problem}</p>
-    <button class="primary" onclick={() => ondone(null)}>Close</button>
-  {:else}
-    <p class="time">{clock(seconds)}</p>
-    <div class="wave" aria-hidden="true">
-      {#each levels as level, i (i)}<i style:height="{4 + level * 96}%"></i>{/each}
-    </div>
-    <button class="stop" onclick={finish} disabled={phase !== 'recording'} aria-label="Stop recording"><span></span></button>
-    <p class="muted">{phase === 'opening' ? 'Opening the microphone…' : phase === 'saving' ? 'Saving…' : 'Tap to stop'}</p>
-  {/if}
+  <div class="panel">
+    {#if problem}
+      <p class="problem" role="alert">{problem}</p>
+      <button onclick={() => ondone(null)}>Close</button>
+    {:else}
+      <div class="display">
+        <div class="readout">
+          <span class="label-type"><i class:live={phase === 'recording'}></i>Recording</span>
+          <time datetime={`PT${Math.floor(seconds)}S`}>{clock(seconds)}</time>
+        </div>
+        <div class="wave" aria-hidden="true">
+          {#each levels as level, i (i)}<i style:height="{4 + level * 96}%"></i>{/each}
+        </div>
+      </div>
+      <button class="stop" onclick={finish} disabled={phase !== 'recording'} aria-label="Stop recording"><span></span>Stop</button>
+      <p class="hint">{phase === 'opening' ? 'Opening the microphone…' : phase === 'saving' ? 'Saving…' : 'Tap to stop'}</p>
+    {/if}
+  </div>
 </div>
 
 <style>
   .screen {
-    position: fixed; inset: 0; z-index: 10; background: var(--bg);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px;
+    position: fixed; inset: 0; z-index: 10; background: #211c16bf;
+    display: grid; place-items: center; padding: 16px; overflow: auto;
   }
+  .panel {
+    width: min(100%, 470px); padding: 20px; display: grid; gap: 13px; justify-items: center;
+    color: #f6ebd8; background: repeating-linear-gradient(0deg, #ffffff04 0 1px, transparent 1px 4px), #35342d;
+    border: 1px solid #1c1c18; border-radius: 10px; box-shadow: 0 8px 30px #0006, inset 0 1px #ffffff38;
+  }
+  .panel button:focus-visible { outline-color: #f3c973; }
+  .panel button:not(.stop) { color: var(--ink); }
   .problem { max-width: 32rem; text-align: center; }
-  .time { font-size: 3rem; font-variant-numeric: tabular-nums; }
-  .wave { display: flex; align-items: center; gap: 3px; width: min(100%, 420px); height: 110px; }
-  .wave i { flex: 1; border-radius: 3px; background: var(--rec); }
-  .stop {
-    width: 104px; height: 104px; border-radius: 50%; border: 5px solid var(--rec); background: none;
-    display: grid; place-items: center;
+  .display {
+    width: 100%; padding: 12px; background: #191c16; color: #ced69d;
+    border: 1px solid #11130f; border-radius: 5px; box-shadow: inset 0 1px 6px #000a, 0 1px #ffffff2a;
   }
-  .stop span { width: 38px; height: 38px; border-radius: 8px; background: var(--rec); }
+  .readout { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+  .label-type { display: flex; gap: 8px; align-items: center; }
+  .label-type i { width: 7px; height: 7px; border-radius: 50%; background: #774437; }
+  .label-type i.live { background: #f79072; box-shadow: 0 0 9px #f79072aa; }
+  time { font: 1.6rem/1 var(--mono); }
+  .wave { display: flex; align-items: center; gap: 2px; height: 79px; }
+  .wave i { flex: 1; background: repeating-linear-gradient(#b8c979 0 3px, transparent 3px 5px); }
+  .stop {
+    width: 116px; min-height: 47px; display: flex; gap: 9px; align-items: center; justify-content: center;
+    border-color: #bd7862; background: #913d2d; color: #fff4e6; box-shadow: 0 2px #1b1b17;
+  }
+  .stop span { width: 11px; height: 11px; background: currentColor; }
+  .hint { color: #d8cbb6; font-size: 0.875rem; }
 </style>

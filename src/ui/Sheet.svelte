@@ -94,9 +94,9 @@
 {#if problem}<p class="warn" role="alert">The page could not be drawn: {problem}</p>{/if}
 
 <style>
-  /* White in both themes: it is a sheet of paper, and the notation is drawn in black. */
-  .paper { position: relative; background: #fff; color: #000; border-radius: 8px; overflow: hidden; }
+  /* alphaTab draws notation in black. */
+  .paper { position: relative; background: #fffaf0; color: #000; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
   .box { position: absolute; border-radius: 4px; pointer-events: none; }
-  .cursor { background: rgb(29 95 134 / 0.22); }
+  .cursor { background: rgb(135 107 45 / 0.23); }
   .chosen { background: rgb(207 47 54 / 0.14); outline: 2px solid #cf2f36; }
 </style>

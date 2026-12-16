@@ -9,7 +9,7 @@
 </script>
 
 {#if foldersWork}
-  <section class="card" aria-label="Sync">
+  <section aria-label="Sync">
     {#if share.name === null}
       <div class="row">
         <p class="grow small">
@@ -43,5 +43,6 @@
 {/if}
 
 <style>
+  section { padding: 14px 0 0; border-top: 1px solid var(--line); }
   .grow { overflow-wrap: anywhere; min-width: 11rem; }
 </style>

@@ -1,14 +1,20 @@
-# Handover, 2026-12-13
+# Handover, 2026-12-16
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
+
+## Cassette deck and lyric scraps (2026-12-16)
+
+* Home and the song and scrap pages use the cassette deck. The spectrum display reads the playback mix through a
+  Web Audio analyser. The recording panel still shows the microphone level separately.
+* Lyric scraps use the existing words on each scrap. Edit them in “A few words” on the scrap page. Home shows
+  a preview that opens the original scrap, and the song page shows the words next to its recording.
 
 ## Where things are
 
 * 0.5.0 is released from `main`: piece A, scraps stand on their own. Ask before committing, pushing or releasing
   anything after it. That approval was for 0.5.0 only.
-* The first item of B, shifting a recording's key and speed, is built on top of it and **not committed**. The version is
-  still 0.5.0. See "What B1 came to" below.
+* B1, shifting a recording's key and speed, is committed as `93291ca`. The version is still 0.5.0.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
@@ -67,7 +73,7 @@ idea.
 * The home list may get long. Nothing pages or groups it.
 * `relist` reads every recording's description after each save. Fine for hundreds; not measured beyond that.
 
-## What B1 came to (2026-12-13, uncommitted)
+## What B1 came to (2026-12-13)
 
 * `signalsmith-stretch` 1.3.2 is a dependency. It is imported lazily, so it costs nothing until something is shifted. Its
   worklet loads from its own file (`signalsmith-stretch?url`, built as `assets/SignalsmithStretch-….mjs`), not a blob

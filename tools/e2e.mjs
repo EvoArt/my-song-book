@@ -75,11 +75,11 @@ async function fits(page) {
 
 const fixture = resolve(root, 'test/fixtures/ode-0.4.0.songbook.zip')
 
-async function record(page, seconds) {
+async function record(page, seconds, shot = 'recording') {
   await page.getByRole('button', { name: 'Record', exact: true }).click()
   await page.getByText('Tap to stop').waitFor()
   await page.waitForTimeout(seconds * 1000)
-  await page.screenshot({ path: resolve(out, 'recording.png') })
+  if (shot) await page.screenshot({ path: resolve(out, `${shot}.png`) })
   await page.getByRole('button', { name: 'Stop recording' }).click()
   await page.getByText('Where does it go?').waitFor()
 }
@@ -280,7 +280,7 @@ try {
   await phone.screenshot({ path: resolve(out, 'phone-chords.png'), fullPage: true })
   await phone.getByRole('button', { name: 'Edit' }).click()
   await phone.setViewportSize({ width: 360, height: 740 })
-  await record(phone, 2)
+  await record(phone, 2, 'phone-recording')
   await phone.getByRole('button', { name: 'Strumming' }).click()
   assert.equal(await phone.getByLabel('Put it').locator('option:checked').textContent(), 'In Ode')
   await phone.getByLabel('Name').fill('Strum')
@@ -314,7 +314,7 @@ try {
   await fits(phone)
 
   step('a take filed later is listed among the ideas, and can be glued into a song')
-  await record(phone, 1)
+  await record(phone, 1, '')
   await phone.getByRole('button', { name: 'Later' }).click()
   await phone.getByText('Not filed yet').waitFor()
   await phone.screenshot({ path: resolve(out, 'phone-home.png'), fullPage: true })
@@ -451,7 +451,7 @@ try {
     let p = watch(ctx.pages()[0] ?? (await ctx.newPage()))
     await p.goto(at)
     await p.getByText('Nothing yet').waitFor()
-    await record(p, humSeconds)
+    await record(p, humSeconds, '')
     await p.getByLabel('Title').fill('Made by 0.4.0')
     await p.getByRole('button', { name: 'Start the song' }).click()
     await p.getByText('15 notes.').waitFor({ timeout: 20000 })
