@@ -47,7 +47,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/model.ts` | Song, Scrap, Version, Recording |
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
-| `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, tab fingering, notation (alphaTex) |
+| `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, chord shapes and the capo, tab fingering, notation (alphaTex) |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
@@ -148,6 +148,14 @@ again on the corrected tune's map, or they would follow the note.
 **The odds in `harmony.ts` are opinions.** They are written by hand. Do not replace them with Chordonomicon's, which
 are CC BY-NC, while this repository is public. Change them because of how something sounded to a person.
 
+**A capo moves the hands, never the sound.** `edits.capo` changes the tab, the chord shapes and how the strings are strummed,
+and not the key, the chords or the recording. Everything outside `shapes.ts` keeps chords as they sound; `shapeOf` and
+`handsKey` give what the hands play, for showing only. Never save those. alphaTab is given the notes as they sound and the capo,
+and counts the tab from it.
+
+**The shapes in `shapes.ts` are written by hand**, as a search finds ones that are correct and that nobody uses. What is
+strummed is the shape shown. The costs decide which shape and which capo are easiest, and are opinions too.
+
 **Transposing is done on the notes, then the tab is fingered again.** Shifting fret numbers gives unplayable
 tab.
 
@@ -231,6 +239,9 @@ estimate once and silently emptied about half of all takes.
   used them.
 
 * Old ideas (0.8.0): unit tests and the end-to-end run, with the clock put forward a month. Nobody has used them.
+
+* Chord shapes (0.9.0): unit tests check that all 84 chords, with a capo on each fret up to 7, have the right notes and need four
+  fingers at most. The list was looked over against the usual charts by Claude, not by a guitarist. Nobody has played from them.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8 and as F, its neighbour, for 7. One of the thresholds was chosen on that same

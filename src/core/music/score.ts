@@ -1,8 +1,9 @@
 /** The written tune as alphaTex, the text format alphaTab draws notation and tab from. */
 
 import { SIXTEENTH, type Key, type WrittenChord, type WrittenNote } from '../model'
-import { chordName } from './chords'
+import { chordName, endOf } from './chords'
 import { signatureOf } from './key'
+import { handsKey, shapeOf } from './shapes'
 import { fingerTune } from './tab'
 
 /** Signatures from seven flats to seven sharps, as alphaTex names them: each mode by its own tonic. */
@@ -19,6 +20,8 @@ export interface SheetOptions {
   beatsPerBar: number
   /** Named above the stave. */
   chords?: WrittenChord[]
+  /** The fret the capo is on. The notes are written as they sound, and the tab is counted from the capo. */
+  capo?: number
 }
 
 /**
@@ -51,12 +54,15 @@ const DURATION: Record<number, string> = {
 
 export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string {
   const bar = options.beatsPerBar * 4
-  const fingering = fingerTune(notes.map((n) => n.pitch))
-  const end = notes.reduce((m, n) => Math.max(m, n.tick + n.length), 0) / SIXTEENTH
+  const { key, chords = [], capo = 0 } = options
+  const fingering = fingerTune(notes.map((n) => n.pitch), capo)
+  const end = endOf(notes, chords) / SIXTEENTH
   const bars: string[][] = Array.from({ length: Math.max(1, Math.ceil(end / bar)) }, () => [])
 
   const quote = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-  const names = new Map((options.chords ?? []).map((c) => [c.tick / SIXTEENTH, quote(chordName(c, options.key))]))
+  // With a capo, the chord that sounds and then the shape that makes it, as printed music has them: "E (D)".
+  const name = (c: WrittenChord) => chordName(c, key) + (capo ? ` (${chordName(shapeOf(c, capo), handsKey(key, capo))})` : '')
+  const names = new Map(chords.map((c) => [c.tick / SIXTEENTH, quote(name(c))]))
 
   const write = (from: number, to: number, what: (first: boolean) => string | null) => {
     let first = true
@@ -88,7 +94,7 @@ export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string 
   })
   write(at, bars.length * bar, () => null)
 
-  const ks = KS[options.key.mode][signatureOf(options.key) + 7]
+  const ks = KS[key.mode][signatureOf(key) + 7]
   return [
     `\\title ${quote(options.title)}`,
     `\\tempo ${Math.round(options.tempo)}`,
@@ -96,6 +102,7 @@ export function toAlphaTex(notes: WrittenNote[], options: SheetOptions): string 
     '\\track "Guitar"',
     '\\staff {score tabs}',
     '\\tuning e4 b3 g3 d3 a2 e2',
+    ...(capo ? [`\\capo ${capo}`] : []),
     `\\ks ${ks} \\ts ${options.beatsPerBar} 4`,
     bars.map((b) => b.join(' ')).join(' |\n'),
   ].join('\n')

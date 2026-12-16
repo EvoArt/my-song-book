@@ -43,7 +43,7 @@ export interface Sheet {
 export function sheetFor(edits: Edits, t: Transcription): Sheet {
   const transpose = edits.transpose ?? 0
   const wanted = transpose + 12 * (edits.octave ?? 0)
-  const moved = wanted + 12 * octaveToFit(t.notes.map((n) => n.pitch + wanted))
+  const moved = wanted + 12 * octaveToFit(t.notes.map((n) => n.pitch + wanted), edits.capo)
   return {
     notes: t.notes.map((n) => ({ ...n, pitch: n.pitch + moved })),
     chords: edits.chords ? transposeChords(placeChords(edits.chords, t), transpose) : [],

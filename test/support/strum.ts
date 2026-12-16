@@ -2,7 +2,9 @@
 
 import { pluck } from '../../src/core/dsp/synth'
 import type { Quality } from '../../src/core/model'
-import { voicing } from '../../src/core/music/chords'
+import { TONES } from '../../src/core/music/chords'
+import { pc } from '../../src/core/music/key'
+import { OPEN_STRINGS } from '../../src/core/music/tab'
 
 export interface Strumming {
   /** One for each bar: pitch class of the root, and quality. */
@@ -17,6 +19,37 @@ export interface Strumming {
   lead?: number
   noise?: number
   seed?: number
+}
+
+/** Frets a chord near the nut may use. */
+const REACH = 4
+
+/**
+ * MIDI pitches for a strum near the nut, lowest string first: the root in the bass, every note of the chord, and after
+ * that as many strings and as low as possible. It may ask for more fingers than a hand has. The app strums real shapes,
+ * from `shapes.ts`. This one stays as it is, so that what was measured with it can be measured again.
+ */
+function voicing(root: number, quality: Quality): number[] {
+  const strings = [...OPEN_STRINGS].reverse()
+  const tones = TONES[quality].map((t) => pc(root + t))
+  const bass = strings.findIndex((open) => pc(root - open) <= REACH)
+  let best: number[] = []
+  let least = Infinity
+  const search = (k: number, held: number[], cost: number) => {
+    if (k === strings.length) {
+      const missing = tones.filter((t) => !held.some((p) => pc(p) === t)).length
+      if (cost + 100 * missing < least) [best, least] = [held, cost + 100 * missing]
+      return
+    }
+    for (const t of tones) {
+      const fret = pc(t - strings[k])
+      const pitch = strings[k] + fret
+      if (fret <= REACH && pitch > held[held.length - 1]) search(k + 1, [...held, pitch], cost + fret)
+    }
+    search(k + 1, held, cost + 5)
+  }
+  search(bass + 1, [strings[bass] + pc(root - strings[bass])], 0)
+  return best
 }
 
 /** Down, down up, up down up: what most people play first. */
@@ -36,7 +69,7 @@ export function strum(how: Strumming, sampleRate = 48000): Float32Array<ArrayBuf
     const at = timeOf(beat) + jitter * gauss()
     const until = (hits[i + 1] ? timeOf(hits[i + 1].beat) : end) + 0.03
     const up = beat % 1 !== 0
-    const strings = voicing({ root, quality })
+    const strings = voicing(root, quality)
     const struck = up ? strings.slice(-4).reverse() : strings
     struck.forEach((midi, k) => {
       const from = Math.round((at + k * 0.008) * sampleRate)

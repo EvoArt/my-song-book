@@ -279,6 +279,26 @@ export function alternatives(notes: WrittenNote[], chords: WrittenChord[], i: nu
     .map((x) => x.chord)
 }
 
+/** Every chord there is, from the key's own note up. */
+export const everyChord = (key: Key): Chord[] =>
+  Array.from({ length: 12 }, (_, at) => (Object.keys(TONES) as Quality[]).map((quality) => ({ root: pc(key.tonic + at), quality }))).flat()
+
+/** Puts a chord where there is none: the one that fits the notes there best and is neither the one before nor the one after. */
+export function addChord(notes: WrittenNote[], chords: WrittenChord[], tick: number, key: Key): WrittenChord[] {
+  const i = chords.filter((c) => c.tick < tick).length
+  const put = (chord: Chord) => chords.toSpliced(i, 0, { tick, root: chord.root, quality: chord.quality })
+  const beside = [chords[i - 1], chords[i]].filter((c) => c)
+  const choices = alternatives(notes, put({ root: key.tonic, quality: 'major' }), i, key)
+  return put(choices.find((c) => !beside.some((b) => sameChord(b, c)))!)
+}
+
+/** Moves where a chord starts. Null if it would reach one of its neighbours, or leave the page, which ends at `end`. */
+export function moveChord(chords: WrittenChord[], i: number, by: number, end: number): WrittenChord[] | null {
+  const tick = chords[i].tick + by
+  if (tick <= (chords[i - 1]?.tick ?? -1) || tick >= (chords[i + 1]?.tick ?? end)) return null
+  return chords.with(i, { ...chords[i], tick })
+}
+
 /**
  * Where the chords of a chart fall on a tune as it is written now. If the tune is still on the beat map the chart was
  * made for, that is where they were. If it has been read again, each goes to the beat where its moment in the recording

@@ -3,18 +3,20 @@
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
   import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
-  import { accompany } from '../core/music/chords'
+  import { accompany, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
   import { placeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
+  import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
   import { sheetFor, write, type Listening } from '../core/transcribe'
   import { loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
+  import Shapes from './Shapes.svelte'
   import TapeDeck from './TapeDeck.svelte'
   import { attend } from './recall.svelte'
   import { attempt, book, save, title } from './store.svelte'
@@ -86,6 +88,7 @@
   /** The recording, and everything played with it, goes at this speed. */
   const speed = $derived(version.edits.speed ?? 1)
   const beatsPerBar = $derived(version.edits.beatsPerBar ?? 4)
+  const capo = $derived(version.edits.capo ?? 0)
   const written = $derived(listening && write(listening, version.edits))
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
   const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
@@ -96,8 +99,20 @@
   )
   const tempo = $derived(written?.tempo ?? 100)
   const tex = $derived(
-    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo: tempo * speed, beatsPerBar, chords: sheet.chords }),
+    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo: tempo * speed, beatsPerBar, chords: sheet.chords, capo }),
   )
+  /** Each place for a capo, and what the hands would be playing there. */
+  const capos = $derived.by(() => {
+    if (!sheet) return []
+    const { key, chords } = sheet
+    const best = chords.length ? easiestCapo(chords) : -1
+    return Array.from({ length: HIGHEST_CAPO + 1 }, (_, fret) => {
+      const hands = handsKey(key, fret)
+      const all = distinct(chords).map((c) => chordName(shapeOf(c, fret), hands))
+      const what = all.length ? all.slice(0, 6).join(' ') + (all.length > 6 ? ' …' : '') : fret ? `as if in ${keyName(hands)}` : ''
+      return `${fret || 'None'}${what && `: ${what}`}${fret === best ? ' (easiest)' : ''}`
+    })
+  })
   /** The likeliest few, always including the one in use. */
   const keys = $derived.by(() => {
     if (!written || !sheet) return []
@@ -172,6 +187,13 @@
     choose(i < 0 ? null : i)
   }
 
+  /** One strum of a chord, given as it sounds. */
+  const strum = (chord: Chord) =>
+    void attempt(async () => {
+      const notes = accompany([{ tick: 0, root: chord.root, quality: chord.quality }], 2 * PPQ, 4, (t) => (0.75 * t) / PPQ, capo)
+      await play([{ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.7 }], () => {})
+    })
+
   function hear(name: string, chords: WrittenChord[]) {
     const again = playing === 'tune' && trying?.name === name
     stop()
@@ -219,8 +241,6 @@
     if (key) void edit({ key: transposeKey(key, -transpose) })
   }
 
-  const endOf = (notes: Tune['notes']) => Math.max(0, ...notes.map((n) => n.tick + n.length))
-
   /** `from` is seconds in, at the speed it was recorded or written; playing again from where a change was made. */
   const start = (what: Source, from = 0) =>
     attempt(async () => {
@@ -247,7 +267,7 @@
       }
       if (what === 'chords' && written && sheet) {
         // Under the voice: at the tuning and timing it was sung with, shifted as the voice is.
-        const under = accompany(sheet.chords, endOf(written.notes), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t) / speed)
+        const under = accompany(sheet.chords, endOf(written.notes, sheet.chords), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t) / speed, capo)
           .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
       }
@@ -260,7 +280,7 @@
           midi: n.pitch,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100 })
-        const under = accompany(sheet.chords, endOf(sheet.notes), beatsPerBar, (t) => seconds(t - first))
+        const under = accompany(sheet.chords, endOf(sheet.notes, sheet.chords), beatsPerBar, (t) => seconds(t - first), capo)
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
         place = (s) => first + (s * tempo * speed * PPQ) / 60
       }
@@ -391,6 +411,12 @@
           <button aria-label="Up an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) + 1 })}>+</button>
         </div>
         <div>
+          <span>Capo</span>
+          <select aria-label="Capo" value={capo} onchange={(e) => edit({ capo: Number(e.currentTarget.value) || undefined })}>
+            {#each capos as says, fret (fret)}<option value={fret}>{says}</option>{/each}
+          </select>
+        </div>
+        <div>
           <span>Beats in a bar</span>
           {#each [3, 4] as n (n)}
             <button aria-pressed={beatsPerBar === n} onclick={() => edit({ beatsPerBar: n === 4 ? undefined : n })}>{n}</button>
@@ -422,12 +448,13 @@
         <NoteTools {tune} at={chosen} name={noteName(note.pitch, sheet.key)} onfix={correct} onpick={choose} onundo={history.length ? undo : undefined} onclose={() => choose(null)} />
       {:else}
         <div class="row">
-          <p class="small muted grow">Tap a note to correct it.</p>
+          <p class="small muted grow tip">Tap a note to correct it.</p>
           <button class="quiet" onclick={undo} disabled={!history.length}>Undo</button>
           {#if version.edits.tune}<button class="quiet" onclick={() => edit({ tune: undefined })}>Back to what was heard</button>{/if}
         </div>
       {/if}
       </div>
+      {#if sheet.chords.length}<Shapes chords={sheet.chords} key={sheet.key} {capo} onstrum={strum} />{/if}
       <p class="muted small">
         {sheet.notes.length} notes{version.edits.tune ? ', corrected by hand' : ''}.
         {#if Math.abs(written.tuning) < 8}
@@ -443,7 +470,7 @@
     {#if editing && showChords && tune}
       <ChordPanel
         {tune} songKey={version.edits.key ?? written.keys[0].key} {transpose} {beatsPerBar}
-        chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords}
+        chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords} onstrum={strum} onundo={history.length ? undo : undefined}
       />
     {/if}
   {/if}
@@ -461,12 +488,14 @@
     .player.with-words { grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); }
   }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .tip { flex-basis: 10rem; }
   .settings p { flex-basis: 100%; margin: 0; }
   /* The tune's own settings carry on the same band. */
   .settings:has(+ .settings) { border-bottom: 0; padding-bottom: 0; }
   .settings + .settings { border-top: 0; margin-top: -12px; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0; border-block: 1px solid var(--line); }
-  .settings div { display: flex; align-items: center; gap: 6px; }
+  .settings select { min-width: 0; }
+  .settings div { min-width: 0; display: flex; align-items: center; gap: 6px; }
   .settings span { font-size: 0.875rem; color: var(--muted); margin-right: 2px; }
   .settings button { min-width: 40px; padding-inline: 10px; }
   output { min-width: 3ch; padding: 4px; border-radius: 3px; text-align: center; font-family: var(--mono); background: #efe3cf; }

@@ -123,6 +123,8 @@ export interface Edits {
   speed?: number
   /** Absent means 4. */
   beatsPerBar?: number
+  /** The fret a capo is on, for the tab and the chord shapes. It moves the hands, and neither the key nor the recording. */
+  capo?: number
   /**
    * The tune as corrected by hand. Once this is here it is what gets written: the analysis no longer has a say, and
    * `tempo` and `barShift` wait in case the user goes back to what was heard.

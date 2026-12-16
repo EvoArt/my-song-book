@@ -1,9 +1,9 @@
-/** What a chord is: its notes, its name, and a way to play it on a guitar. */
+/** What a chord is: its notes and its name. And how a chart of them goes under a tune. `shapes.ts` says how to hold one. */
 
-import { PPQ, type Key, type Quality, type WrittenChord } from '../model'
+import { PPQ, type Key, type Quality, type WrittenChord, type WrittenNote } from '../model'
 import type { TimedNote } from '../dsp/synth'
 import { noteName, pc } from './key'
-import { OPEN_STRINGS } from './tab'
+import { strummed } from './shapes'
 
 export type Chord = Pick<WrittenChord, 'root' | 'quality'>
 
@@ -37,45 +37,20 @@ export const chordName = (chord: Chord, key: Key): string => rootName(chord.root
 
 export const sameChord = (a: Chord, b: Chord): boolean => a.root === b.root && a.quality === b.quality
 
-/** Frets a chord near the nut may use. */
-const REACH = 4
-
-/**
- * MIDI pitches for a strum near the nut, lowest string first: the root in the bass, every note of the chord, and after
- * that as many strings and as low as possible. For the ear only. It may ask for more fingers than a hand has, so it is
- * not a shape to show.
- */
-export function voicing({ root, quality }: Chord): number[] {
-  const strings = [...OPEN_STRINGS].reverse()
-  const tones = TONES[quality].map((t) => pc(root + t))
-  const bass = strings.findIndex((open) => pc(root - open) <= REACH)
-  let best: number[] = []
-  let least = Infinity
-  const search = (k: number, held: number[], cost: number) => {
-    if (k === strings.length) {
-      const missing = tones.filter((t) => !held.some((p) => pc(p) === t)).length
-      if (cost + 100 * missing < least) [best, least] = [held, cost + 100 * missing]
-      return
-    }
-    for (const t of tones) {
-      const fret = pc(t - strings[k])
-      const pitch = strings[k] + fret
-      if (fret <= REACH && pitch > held[held.length - 1]) search(k + 1, [...held, pitch], cost + fret)
-    }
-    search(k + 1, held, cost + 5)
-  }
-  search(bass + 1, [strings[bass] + pc(root - strings[bass])], 0)
-  return best
-}
+/** Where the page ends: with the tune, or with a chord put after its last note, which rings for a beat. */
+export const endOf = (notes: WrittenNote[], chords: WrittenChord[] = []): number =>
+  Math.max(0, ...notes.map((n) => n.tick + n.length), ...chords.map((c) => c.tick + PPQ))
 
 /** Seconds between one string and the next. */
 const SPREAD = 0.012
+const LEVEL = 0.4
 
 /**
  * Strums under a tune, until `end`: one wherever the chord changes, and one every half bar between. `seconds` says when
- * a place on the page is heard, so the same chart can follow the written tempo or the singer.
+ * a place on the page is heard, so the same chart can follow the written tempo or the singer. What is strummed is the
+ * shape that is shown, so a capo is heard in it.
  */
-export function accompany(chords: WrittenChord[], end: number, beatsPerBar: number, seconds: (tick: number) => number, level = 0.4): TimedNote[] {
+export function accompany(chords: WrittenChord[], end: number, beatsPerBar: number, seconds: (tick: number) => number, capo = 0): TimedNote[] {
   const step = (beatsPerBar === 4 ? 2 : beatsPerBar) * PPQ
   const hits: { time: number; chord: Chord }[] = []
   chords.forEach((chord, i) => {
@@ -86,8 +61,8 @@ export function accompany(chords: WrittenChord[], end: number, beatsPerBar: numb
     const until = hits[i + 1]?.time ?? seconds(end)
     // A singer may come in so early that the bar line is before the recording starts.
     const from = Math.max(0, time)
-    return voicing(chord)
-      .map((midi, k) => ({ start: from + k * SPREAD, end: until, midi, level }))
+    return strummed(chord, capo)
+      .map((midi, k) => ({ start: from + k * SPREAD, end: until, midi, level: LEVEL }))
       .filter((n) => n.end - n.start > 0.05)
   })
 }

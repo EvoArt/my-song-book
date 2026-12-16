@@ -9,18 +9,20 @@ export const HIGHEST = OPEN_STRINGS[0] + TOP_FRET
 export interface Fingering {
   /** 1 = thinnest. */
   string: number
+  /** Counted from the capo, if there is one. */
   fret: number
 }
 
-/** Octaves to add so the whole tune fits on the neck. Zero whenever it already does. */
-export function octaveToFit(pitches: number[]): number {
+/** Octaves to add so the whole tune fits on the neck above the capo. Zero whenever it already does. */
+export function octaveToFit(pitches: number[], capo = 0): number {
   if (!pitches.length) return 0
   const lo = Math.min(...pitches)
   const hi = Math.max(...pitches)
-  if (lo >= LOWEST && hi <= HIGHEST) return 0
-  if (lo < LOWEST) return Math.ceil((LOWEST - lo) / 12)
+  const lowest = LOWEST + capo
+  if (lo >= lowest && hi <= HIGHEST) return 0
+  if (lo < lowest) return Math.ceil((lowest - lo) / 12)
   // Too high: come down only as far as the bottom of the neck allows.
-  return -Math.min(Math.ceil((hi - HIGHEST) / 12), Math.floor((lo - LOWEST) / 12))
+  return -Math.min(Math.ceil((hi - HIGHEST) / 12), Math.floor((lo - lowest) / 12))
 }
 
 /** Moving the hand costs more than crossing strings, and low frets are easier than high ones. */
@@ -30,10 +32,10 @@ const STRING_COST = 0.35
 /** Frets the hand covers without moving. */
 const REACH = 3
 
-/** Fingers a whole tune at once. A note that is not on the neck comes back null. */
-export function fingerTune(pitches: number[]): (Fingering | null)[] {
+/** Fingers a whole tune at once. A note that is not on the neck above the capo comes back null. */
+export function fingerTune(pitches: number[], capo = 0): (Fingering | null)[] {
   const options = pitches.map((p) =>
-    OPEN_STRINGS.map((open, i) => ({ string: i + 1, fret: p - open })).filter((f) => f.fret >= 0 && f.fret <= TOP_FRET),
+    OPEN_STRINGS.map((open, i) => ({ string: i + 1, fret: p - open - capo })).filter((f) => f.fret >= 0 && f.fret + capo <= TOP_FRET),
   )
   const out: (Fingering | null)[] = pitches.map(() => null)
   const playable = pitches.map((_, i) => i).filter((i) => options[i].length)

@@ -1,12 +1,11 @@
 import * as alphaTab from '@coderline/alphatab'
 import { describe, expect, test } from 'vitest'
 import { PPQ, SIXTEENTH, type BeatMark, type Key, type Quality, type Tune, type WrittenChord, type WrittenNote } from '../src/core/model'
-import { accompany, chartLines, chordName, TONES, voicing } from '../src/core/music/chords'
+import { accompany, chartLines, chordName, endOf as pageEnd, TONES } from '../src/core/music/chords'
 import { scaleTempo, shiftBar } from '../src/core/music/correct'
-import { alternatives, placeChords, suggestChords, transposeChords } from '../src/core/music/harmony'
+import { addChord, alternatives, everyChord, moveChord, placeChords, suggestChords, transposeChords } from '../src/core/music/harmony'
 import { pc } from '../src/core/music/key'
 import { toAlphaTex } from '../src/core/music/score'
-import { OPEN_STRINGS } from '../src/core/music/tab'
 import { sheetFor } from '../src/core/transcribe'
 import { TUNES, type Line } from './support/hum'
 
@@ -26,7 +25,6 @@ const suggest = (name: string) => {
   const key = { tonic: t.tonic, mode: t.mode }
   return { notes, key, t, ideas: suggestChords(notes, key, t.beatsPerBar) }
 }
-const QUALITIES = Object.keys(TONES) as Quality[]
 
 describe('chords', () => {
   test('are spelt as a player would write them', () => {
@@ -38,17 +36,6 @@ describe('chords', () => {
     expect(name(3, 'maj7', 10)).toBe('E♭maj7')
     expect(name(0, 'major', 2)).toBe('C')
   })
-  test('every strum has the root in the bass, every note of the chord, and reachable frets', () => {
-    const open = [...OPEN_STRINGS].reverse()
-    for (let root = 0; root < 12; root++) for (const quality of QUALITIES) {
-      const v = voicing({ root, quality })
-      expect(pc(v[0])).toBe(root)
-      expect(new Set(v.map(pc)), `${root} ${quality}`).toEqual(new Set(TONES[quality].map((t) => pc(root + t))))
-      expect(v.length).toBeLessThanOrEqual(6)
-      expect([...v].sort((a, b) => a - b)).toEqual(v)
-      expect(v.every((p) => open.some((o) => p - o >= 0 && p - o <= 4))).toBe(true)
-    }
-  })
   test('strums start with the chord, carry on every half bar, and stop with the tune', () => {
     const chords: WrittenChord[] = [{ tick: 0, root: 0, quality: 'major' }, { tick: 3 * PPQ, root: 7, quality: 'major' }]
     const notes = accompany(chords, 6 * PPQ, 4, (t) => t / PPQ - 0.5)
@@ -56,6 +43,14 @@ describe('chords', () => {
     // The first is half a second before the recording starts, so it is played as the recording starts.
     expect(starts).toEqual([0, 1.5, 2.5, 3.5])
     expect(Math.max(...notes.map((n) => n.end))).toBe(5.5)
+  })
+  test('one put after the last note rings for a beat, and is on the page', () => {
+    const notes = written([[60, 4]])
+    const chords: WrittenChord[] = [{ tick: 0, root: 0, quality: 'major' }, { tick: 4 * PPQ, root: 5, quality: 'major' }]
+    expect(pageEnd(notes)).toBe(4 * PPQ)
+    expect(pageEnd(notes, chords)).toBe(5 * PPQ)
+    expect(accompany(chords, pageEnd(notes, chords), 4, (t) => t / PPQ).some((n) => n.start >= 4)).toBe(true)
+    expect(toAlphaTex(notes, { title: 'x', key: C, tempo: 100, beatsPerBar: 4, chords })).toContain('ch "F"')
   })
 })
 
@@ -103,6 +98,40 @@ describe('suggestions', () => {
       const list = alternatives(notes, chords, 1, { tonic: 0, mode })
       expect(TONES[list[0].quality].map((t) => pc(list[0].root + t))).toContain(8)
       expect(new Set(list.map((c) => chordName(c, { tonic: 0, mode }))).size).toBe(list.length)
+    }
+  })
+})
+
+describe('chords put in by hand', () => {
+  const G7: WrittenChord = { tick: 4 * PPQ, root: 7, quality: '7' }
+  const home: WrittenChord = { tick: 0, root: 0, quality: 'major' }
+  const notes = written([[60, 4], [65, 2], [69, 2]])
+  const end = endOf(notes)
+
+  test('a new one goes in its place, fits the notes, and is not one of its neighbours', () => {
+    const next = addChord(notes, [home, G7], 6 * PPQ, C)
+    expect(next.map((c) => c.tick / PPQ)).toEqual([0, 4, 6])
+    expect(TONES[next[2].quality].map((t) => pc(next[2].root + t))).toContain(9)
+    const between = addChord(notes, [home, G7], 2 * PPQ, C)
+    expect(between.map((c) => c.tick / PPQ)).toEqual([0, 2, 4])
+    expect(between[1]).not.toMatchObject({ root: 0, quality: 'major' })
+  })
+  test('the first of all is the one everything starts from', () => {
+    expect(addChord(written([[60, 1], [64, 1], [67, 2]]), [], 0, C)).toEqual([home])
+    // Nothing is sung there, and there is still an answer.
+    expect(addChord(notes, [], 12 * PPQ, C)).toHaveLength(1)
+  })
+  test('one can be moved as far as its neighbours and the ends of the page', () => {
+    expect(moveChord([home, G7], 1, -PPQ, end)![1].tick).toBe(3 * PPQ)
+    expect(moveChord([home, { ...G7, tick: PPQ }], 1, -PPQ, end)).toBeNull()
+    expect(moveChord([home, { ...G7, tick: PPQ }], 0, PPQ, end)).toBeNull()
+    expect(moveChord([home, G7], 0, -PPQ, end)).toBeNull()
+    expect(moveChord([home, { ...G7, tick: 7 * PPQ }], 1, PPQ, end)).toBeNull()
+  })
+  test('any chord can be chosen, and no two have the same name', () => {
+    for (const mode of ['major', 'minor'] as const) for (let tonic = 0; tonic < 12; tonic++) {
+      const all = everyChord({ tonic, mode })
+      expect(new Set(all.map((c) => chordName(c, { tonic, mode }))).size).toBe(12 * Object.keys(TONES).length)
     }
   })
 })

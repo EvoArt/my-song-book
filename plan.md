@@ -103,8 +103,9 @@ Strums and beats can be recorded, filed, versioned and played in M1. They are no
       chord changeable. The odds are written by hand, because sam's Chordonomicon data is CC BY-NC (built 2026-12-12,
       not yet heard by a person)
 - [x] Chord names above the stave
-- [ ] Chord shapes, with a capo option
-- [ ] Add a chord where there is none, and move a change by a beat
+- [x] Chord shapes, with a capo option. The capo moves the tab and the shapes, and never the sound of the tune
+      (0.9.0, not yet tried by a person)
+- [x] Add a chord where there is none, and move a change by a beat (0.9.0, not yet tried by a person)
 - [x] Correct notes on the page: pitch, start, length, split, join, add, delete, undo. Saved with the version, so
       re-analysis keeps them (built 2026-12-12, not yet tried by a person)
 - [ ] Record along: count-in, click or an existing part in headphones, with latency calibration

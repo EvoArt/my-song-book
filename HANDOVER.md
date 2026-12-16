@@ -5,8 +5,9 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
-* 0.8.0: old ideas are brought up again, which finishes piece C, and with it A to C. Made on the branch `recall`, from 0.7.0, and
-  released from `main`. The user asked for this release too.
+* 0.9.0: chords put in by hand, chord shapes and a capo. Made on the branch `chord-shapes`, from 0.8.0, and released from `main`.
+  The user asked for the release. Everything in M2 that needs no real recording is now done, except recording along.
+* 0.8.0: old ideas are brought up again, which finishes piece C, and with it A to C.
 * 0.7.0: a scrap can go round under another, and arrangements can be kept. That finishes piece B and the first half of C.
   It was made on the branch `arrangements`, from 0.6.1, and released from `main`.
 * 0.6.1 includes the cassette deck, live spectrum display, and lyrics and notes on paper scraps. Edit a scrap's
@@ -173,12 +174,35 @@ measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, an
 * An idea changed on a device whose clock is wrong, and ahead, is not brought up until that time has passed.
 * Ideas from before 0.8.0 count from when they were last changed. The first can come up by itself 14 days after that.
 
+## What 0.9.0 came to: chords by hand, shapes, capo
+
+* The chord panel has a strip with a box for each beat. Tapping an empty one puts in the chord that fits there best and is
+  neither neighbour (`addChord`). Tapping a chord opens it: any chord at all can be chosen, best fits first. `moveChord` goes a
+  beat at a time and stops at its neighbours. Works with no chords chosen yet, so a chart can be made from nothing.
+* A chord may be put after the last note, as far as the end of the last bar. It rings for a beat (`endOf` in `chords.ts`).
+* `shapes.ts` has the shapes: three that move along the neck for each quality, and a few that only go by the nut. The old
+  `voicing` was for the ear only, and is now in `test/support/strum.ts`, so that the synthetic strums are what they were.
+* `Edits.capo` is new; absent means none. Sync and song files carry it as part of the version, without any change. A device
+  on an older version ignores it and keeps it.
+* With a capo, the page names each chord twice, "E (D)": what sounds, then the shape. The shapes are named as held, with what
+  they sound underneath. The chord panel says only what sounds.
+* The shapes are under the music, so they are there on a phone without pressing Edit. The capo is under Edit.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The easiest shape is the only one shown. There is no picking another, and no finger numbers.
+* The capo is never set by itself. The list only says which fret is easiest.
+* Changing the capo changes how the chords sound when strummed, as it does on a guitar.
+
+How it was checked: `npm test`, and `npm run e2e`, screenshots looked at. Not tried: Android, a guitarist, and any human ear.
+
 ## Next
 
 1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`. Better still, two
    real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
 2. What is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
-3. Without one, the parts of M2 that need no recording: chord shapes with a capo, or adding and moving a chord.
+3. Without one: recording along to a click or another scrap (M2), though its latency has to be measured on the user's own
+   devices; or gridding (M3), which is what a fit of a drifting hum needs, and can be measured on synthetic hums.
 
 ## Known and left alone
 
@@ -191,7 +215,9 @@ Sync:
 
 Notes and chords:
 
-* A chord can be exchanged or left out, but not added or moved. In three-four, chords change only at bar lines.
+* Chords start on beats, never between them. In three-four, suggested chords change only at bar lines.
+* A capo high enough to leave the lowest note of a tune off the neck moves the whole tune up an octave, on the page and when the
+  written tune plays. The page says so.
 * Suggested chords follow the key. If that is wrong, so are they, and nothing says so. The odds in `harmony.ts` are guesses
   until somebody has listened.
 * Changing beats in a bar on a corrected tune moves the bar lines but not the notes or chords.
@@ -209,14 +235,16 @@ Wanted, and next, now that A to C are done. Start with a real strum recording of
   Choosing chords depends on the key, so it belongs in `write`.
 * `realGuitar` in `tools/sam.mjs` is a real strummed guitar to measure with, and sam has its chords.
 * Save the chart in `edits.chords`, as suggestions are, and let a corrected one win over the analysis.
-* Test with wide six-string voicings, which broke play-back. `voicing` in `chords.ts` only makes ones near the nut.
+* Test with wide six-string voicings, which broke play-back. `strummed` in `shapes.ts` gives barre chords and, with a capo, ones
+  higher up. The strums in `test/support/strum.ts` are all near the nut.
+* The strip in `ChordPanel` needs a tune. For a chart of a strum it would need only the beat map.
 
 ## Waiting on the user
 
 1. How a shifted voice sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.8.0 on the phone is the first real test of the database upgrade with real songs.
-3. Whether the suggested chords sound right.
+   update from 0.4.0 to 0.9.0 on the phone is the first real test of the database upgrade with real songs.
+3. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 4. Whether sync works on the real phone with Syncthing.
 
 ## Small traps
