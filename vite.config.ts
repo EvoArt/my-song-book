@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'capture-worklet.js'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2}'],
         // The notation engine is over the default 2 MB limit's comfort zone; it must be there offline too.
         maximumFileSizeToCacheInBytes: 4_000_000,
       },

@@ -4,3 +4,4 @@ dist-app/
 dist-apk/
 .e2e/
 *.local
+.shift/

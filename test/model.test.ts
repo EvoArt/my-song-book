@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { decodeWav, encodeWav, toFloat, toInt16 } from '../src/core/dsp/wav'
 import { convertSong, type SongV1 } from '../src/core/legacy'
-import { activeVersion, addTake, copyScrap, copyVersion, looseScrap, newScrap, recordingsUsed, removeVersion, tidyTag } from '../src/core/model'
+import { activeVersion, addTake, copyScrap, copyVersion, looseScrap, newScrap, recordingsUsed, removeVersion, shiftOf, tidyTag } from '../src/core/model'
 import { sheetFor, type Listening, write } from '../src/core/transcribe'
 
 describe('versions', () => {
@@ -24,6 +24,22 @@ describe('versions', () => {
     expect(activeVersion(scrap).id).toBe(edit.id)
     removeVersion(scrap, edit.id)
     expect(scrap.versions).toEqual([edit])
+  })
+})
+
+describe('shifting a recording', () => {
+  test('it plays in the key it is written in, at the speed chosen, and nothing set means as recorded', () => {
+    expect(shiftOf({})).toEqual({ semitones: 0, rate: 1 })
+    expect(shiftOf({ transpose: -3, speed: 0.8, octave: 1 })).toEqual({ semitones: -3, rate: 0.8 })
+  })
+
+  test('a copied version keeps its speed, and changing the copy leaves the first alone', () => {
+    const scrap = newScrap('tune', 'rec1', null)
+    activeVersion(scrap).edits.speed = 0.9
+    const copy = copyVersion(scrap, activeVersion(scrap))
+    expect(copy.edits.speed).toBe(0.9)
+    copy.edits.speed = 1.2
+    expect(scrap.versions[0].edits.speed).toBe(0.9)
   })
 })
 

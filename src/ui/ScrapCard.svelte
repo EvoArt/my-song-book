@@ -2,17 +2,17 @@
   import { untrack } from 'svelte'
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
-  import { activeVersion, copyVersion, PPQ, removeVersion, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
+  import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { accompany } from '../core/music/chords'
   import * as fix from '../core/music/correct'
-  import { placeChords, transposeChords } from '../core/music/harmony'
+  import { placeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { sheetFor, write, type Listening } from '../core/transcribe'
   import { loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
-  import { play, stop, type Layer } from '../platform/player'
+  import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
   import { attempt, book, save, title } from './store.svelte'
@@ -33,6 +33,8 @@
   let showSheet = $state(roomy)
   let editing = $state(roomy)
   let playing = $state<Source | null>(null)
+  /** Where the thing playing has got to. */
+  let heard: Playing | null = null
   let tick = $state<number | null>(null)
   /** Which note is being corrected. */
   let chosen = $state<number | null>(null)
@@ -79,6 +81,8 @@
 
   // Each version has its own, as two takes of one idea may be in different keys.
   const transpose = $derived(version.edits.transpose ?? 0)
+  /** The recording, and everything played with it, goes at this speed. */
+  const speed = $derived(version.edits.speed ?? 1)
   const beatsPerBar = $derived(version.edits.beatsPerBar ?? 4)
   const written = $derived(listening && write(listening, version.edits))
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
@@ -90,7 +94,7 @@
   )
   const tempo = $derived(written?.tempo ?? 100)
   const tex = $derived(
-    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo, beatsPerBar, chords: sheet.chords }),
+    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo: tempo * speed, beatsPerBar, chords: sheet.chords }),
   )
   /** The likeliest few, always including the one in use. */
   const keys = $derived.by(() => {
@@ -120,6 +124,27 @@
       version.edits = last
       history = history.slice(0, -1)
     })
+  }
+
+  /** Changes key or speed without stopping: what was playing goes on from the same place, shifted. */
+  async function shift(edits: Partial<Edits>) {
+    // In seconds as written, so the same place is found at the new speed. A quick second tap finds the first still
+    // starting up again, and goes on from where that one would have.
+    const was = resuming ?? (playing ? { what: playing, at: (heard?.position() ?? 0) * speed } : null)
+    resuming = was
+    const mine = ++shifts
+    await edit(edits)
+    if (mine !== shifts) return
+    if (was) await start(was.what, was.at)
+    if (mine === shifts) resuming = null
+  }
+  let resuming: { what: Source; at: number } | null = null
+  let shifts = 0
+  const speeds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.33, 1.5, 1.75, 2]
+  function faster(by: 1 | -1) {
+    const i = speeds.findIndex((s) => s >= speed - 1e-9)
+    const next = speeds[Math.max(0, Math.min(speeds.length - 1, by > 0 ? (speeds[i] > speed + 1e-9 ? i : i + 1) : i - 1))]
+    if (next !== speed) void shift({ speed: next === 1 ? undefined : next })
   }
 
   const tune = $derived<Tune | null>(written && { notes: written.notes, beats: written.beats, tempo: written.tempo })
@@ -194,9 +219,10 @@
 
   const endOf = (notes: Tune['notes']) => Math.max(0, ...notes.map((n) => n.tick + n.length))
 
-  const start = (what: Source) =>
+  /** `from` is seconds in, at the speed it was recorded or written; playing again from where a change was made. */
+  const start = (what: Source, from = 0) =>
     attempt(async () => {
-      const again = playing === what
+      const again = playing === what && !from
       stop()
       if (again) return
       const layers: Layer[] = []
@@ -205,27 +231,26 @@
       if (what !== 'tune') {
         const r = await loadRecording(recordingId)
         if (!r) throw new Error('This recording is not on this device. If it was made on another one, it may still be on its way.')
-        layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1 })
-        if (written?.notes.length) place = (s) => tickAt(written.beats, written.tempo, s)
+        layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' })
+        if (written?.notes.length) place = (s) => tickAt(written.beats, written.tempo, s * speed)
       }
       if (what === 'both' && written) {
-        // To check the page against the voice: at the pitch, tuning and timing it was sung with.
+        // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
         const notes = written.notes.map((n) => ({
-          start: timeAt(written.beats, written.tempo, n.tick),
-          end: timeAt(written.beats, written.tempo, n.tick + n.length),
-          midi: n.pitch + written.tuning / 100,
+          start: timeAt(written.beats, written.tempo, n.tick) / speed,
+          end: timeAt(written.beats, written.tempo, n.tick + n.length) / speed,
+          midi: n.pitch + transpose + written.tuning / 100,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.6 })
       }
       if (what === 'chords' && written && sheet) {
-        // Under the voice: at the pitch, tuning and timing it was sung with.
-        const sung = transposeChords(sheet.chords, -transpose)
-        const under = accompany(sung, endOf(written.notes), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t))
+        // Under the voice: at the tuning and timing it was sung with, shifted as the voice is.
+        const under = accompany(sheet.chords, endOf(written.notes), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t) / speed)
           .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
       }
       if (what === 'tune' && sheet) {
-        const seconds = (ticks: number) => (ticks * 60) / (tempo * PPQ)
+        const seconds = (ticks: number) => (ticks * 60) / (tempo * speed * PPQ)
         const first = Math.min(sheet.notes[0]?.tick ?? 0, sheet.chords[0]?.tick ?? Infinity)
         const notes = sheet.notes.map((n) => ({
           start: seconds(n.tick - first),
@@ -235,17 +260,23 @@
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100 })
         const under = accompany(sheet.chords, endOf(sheet.notes), beatsPerBar, (t) => seconds(t - first))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
-        place = (s) => first + (s * tempo * PPQ) / 60
+        place = (s) => first + (s * tempo * speed * PPQ) / 60
       }
 
       playing = what
-      const { position } = await play(layers, () => {
-        playing = null
-        tick = null
-      })
+      const now = await play(
+        layers,
+        () => {
+          playing = null
+          tick = null
+          heard = null
+        },
+        from / speed,
+      )
+      heard = now
       const follow = () => {
-        if (playing !== what) return
-        const at = place(position())
+        if (playing !== what || heard !== now) return
+        const at = place(now.position())
         tick = at !== null && at >= 0 ? at : null
         requestAnimationFrame(follow)
       }
@@ -300,6 +331,26 @@
     <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
   </div>
 
+  {#if editing}
+    <div class="settings" aria-label="Key and speed">
+      <div>
+        <span>Transpose</span>
+        <button aria-label="Down a semitone" onclick={() => shift({ transpose: transpose - 1 || undefined })}>−</button>
+        <output aria-label="Semitones moved">{transpose > 0 ? '+' : ''}{transpose}</output>
+        <button aria-label="Up a semitone" onclick={() => shift({ transpose: transpose + 1 || undefined })}>+</button>
+      </div>
+      <div>
+        <span>Speed</span>
+        <button aria-label="Slower" onclick={() => faster(-1)} disabled={speed <= speeds[0]}>−</button>
+        <output aria-label="Speed">{Math.round(speed * 100)}%</output>
+        <button aria-label="Faster" onclick={() => faster(1)} disabled={speed >= speeds.at(-1)!}>+</button>
+      </div>
+      {#if transpose || speed !== 1}
+        <p class="small muted">The recording plays {transpose ? `${Math.abs(transpose)} semitone${Math.abs(transpose) > 1 ? 's' : ''} ${transpose > 0 ? 'higher' : 'lower'}` : 'at its own pitch'}{speed !== 1 ? `, ${speed > 1 ? 'faster' : 'slower'}` : ''}. The audio itself is not changed.</p>
+      {/if}
+    </div>
+  {/if}
+
   {#if scrap.kind !== 'tune'}
     <p class="muted small">
       {scrap.kind === 'chords' ? 'Chords are not written out yet.' : 'Beats are not turned into drums yet.'}
@@ -327,12 +378,6 @@
           </select>
         </div>
         <div>
-          <span>Transpose</span>
-          <button aria-label="Down a semitone" onclick={() => edit({ transpose: transpose - 1 || undefined })}>−</button>
-          <output aria-label="Semitones moved">{transpose > 0 ? '+' : ''}{transpose}</output>
-          <button aria-label="Up a semitone" onclick={() => edit({ transpose: transpose + 1 || undefined })}>+</button>
-        </div>
-        <div>
           <span>Octave</span>
           <button aria-label="Down an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) - 1 })}>−</button>
           <button aria-label="Up an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) + 1 })}>+</button>
@@ -344,7 +389,7 @@
           {/each}
         </div>
         <div>
-          <span>Heard at {Math.round(written.tempo)} bpm</span>
+          <span>Heard at {Math.round(written.tempo)} bpm{speed !== 1 ? `, played at ${Math.round(written.tempo * speed)}` : ''}</span>
           <button onclick={() => changeTempo(0.5)} disabled={written.tempo < 60 || (!!version.edits.tune && !slower)}>Half</button>
           <button onclick={() => changeTempo(2)} disabled={written.tempo > 160}>Double</button>
         </div>
@@ -401,6 +446,10 @@
   h2 { min-width: min(8rem, 100%); overflow-wrap: anywhere; }
   h2 a { color: inherit; }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .settings p { flex-basis: 100%; margin: 0; }
+  /* The tune's own settings carry on the same band. */
+  .settings:has(+ .settings) { border-bottom: 0; padding-bottom: 0; }
+  .settings + .settings { border-top: 0; margin-top: -12px; }
   .settings { display: flex; flex-wrap: wrap; gap: 10px 22px; padding: 10px 0; border-block: 1px solid var(--line); }
   .settings div { display: flex; align-items: center; gap: 6px; }
   .settings span { font-size: 0.875rem; color: var(--muted); margin-right: 2px; }

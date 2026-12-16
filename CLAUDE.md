@@ -29,6 +29,7 @@ npm run apk       # builds the Android app into dist-apk/
 npm run phone     # builds, then opens the browser version on a phone plugged in by USB
 npm run measure        # how often synthetic tunes come back exactly right
 npm run measure:voice  # agreement with sam's analysis of a real vocal stem
+npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
 ```
 
 Run Vitest through these scripts. Called directly from a terminal whose path starts with a lowercase `c:` it
@@ -64,6 +65,15 @@ idea may be sung in different keys, and undo covers them. Absent means the guess
 **Save first, analyse second.** The audio goes to storage the moment recording stops, before any analysis and
 before asking where to file it. An idea that is lost cannot be hummed again. An unfiled take is listed on the
 home screen until it is filed or deleted.
+
+**Transpose and speed move the recording as it plays, never the audio.** `shiftOf(edits)` says how. `player.ts` sends
+a shifted layer through Signalsmith Stretch and an unshifted one straight out, so a take nobody has shifted sounds exactly
+as recorded. Everything played with the voice (written tune, chords, both) follows the same key and speed. `octave` moves
+only the page. `speed` is how fast it plays; `tempo` is how the take is read, and they are not the same thing.
+
+**The stretch worklet loads from its own file** (`moduleUrl`), not the blob URL the library would make, which a web view
+may refuse. A stretch node works on silence for as long as it exists, so nodes are kept and used again, and the audio
+context is suspended when nothing plays.
 
 **A loose take is shown as a scrap but not stored as one.** `looseScrap` makes one up, marked `loose`, for each
 recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
@@ -170,6 +180,10 @@ estimate once and silently emptied about half of all takes.
 * Scraps (0.5.0): unit tests, 4000 random sync histories including devices that start on 0.4.0 or stay
   on it, and the end-to-end run, which also opens a database made by the real 0.4.0 build in Edge. Nobody has used
   them on a phone.
+
+* Shifting (2026-12-13): a synthetic hum shifted by −7 to +3 semitones and 80% to 150% speed, in Edge, comes back from
+  `listen` with every pitch moved by exactly the shift, the same rhythm and the same tuning, and starts within 10 ms of
+  where it should. Nobody has listened to it, and how natural a shifted voice or guitar sounds is still the open question.
 
 * Synthetic hums (30 cents sharp, vibrato, scoops, 18 ms of jitter, 8% tempo drift): every pitch, rhythm and key
   right, except that tunes of nearly all crotchets at 140 bpm are read at half speed. That is a true ambiguity,

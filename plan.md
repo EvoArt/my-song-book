@@ -126,7 +126,9 @@ agree about anything. These three come before what is left of M2, and in this or
 
 **B. Playing with them**
 
-- [ ] Shift a recording's key and speed, each without the other. Candidate: signalsmith-stretch (MIT)
+- [x] Shift a recording's key and speed, each without the other, with signalsmith-stretch (MIT). Transpose moves the
+      recording too, and speed is a setting on the version; both can be changed while it plays (built 2026-12-13, not
+      yet heard by a person)
 - [ ] Try scraps together: one after another, or one on top of another, in any order, quickly, without committing to
       anything. The scraps themselves are not changed
 - [ ] The app offers a fit: key, speed, and where one starts against the other. Every bit of it can be nudged by hand or

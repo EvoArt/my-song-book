@@ -28,8 +28,10 @@ await loader.close()
 const humSeconds = hum.length / 48000
 
 await build({ root, logLevel: 'error' })
-const server = await preview({ root, logLevel: 'error', preview: { port: 4179, strictPort: true } })
-const url = 'http://localhost:4179/'
+// Set E2E_PORT when another copy of this is running. The port after it is used too.
+const port = Number(process.env.E2E_PORT ?? 4179)
+const server = await preview({ root, logLevel: 'error', preview: { port, strictPort: true } })
+const url = `http://localhost:${port}/`
 
 const launch = (audio) => chromium.launch({
   channel: 'msedge',
@@ -43,6 +45,27 @@ const watch = (page) => {
   return page
 }
 const step = (name) => console.log(`  ${name}`)
+
+/**
+ * Listens to what the page sends to the speakers. The cursor moves whether or not there is any sound: a shifted take once
+ * played in silence, with every step here passing.
+ */
+const listenIn = () => {
+  const connect = AudioNode.prototype.connect
+  AudioNode.prototype.connect = function (to, ...rest) {
+    if (to === this.context.destination && this.context instanceof AudioContext) {
+      // One for each context: recording has its own.
+      window.speakers = this.context.heard ??= Object.assign(this.context.createAnalyser(), { fftSize: 4096 })
+      connect.call(this, window.speakers)
+    }
+    return connect.call(this, to, ...rest)
+  }
+}
+const audible = (page) => page.waitForFunction(() => {
+  const x = new Float32Array(4096)
+  window.speakers?.getFloatTimeDomainData(x)
+  return x.some((v) => Math.abs(v) > 0.03)
+}, null, { timeout: 8000, polling: 50 })
 
 async function fits(page) {
   // Not innerWidth: on a phone that grows along with content that is too wide.
@@ -67,6 +90,7 @@ try {
   const laptop = await launch(wav)
   browsers.push(laptop)
   const context = await laptop.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+  await context.addInitScript(listenIn)
   const page = watch(await context.newPage())
   await page.goto(url)
   await page.getByText('Nothing yet').waitFor()
@@ -94,10 +118,29 @@ try {
   for (const name of ['Play recording', 'Play written tune', 'Play both']) {
     await page.getByRole('button', { name }).click()
     await page.locator('.cursor').waitFor({ timeout: 6000 })
+    await audible(page)
     if (name === 'Play written tune') await page.screenshot({ path: resolve(out, 'playing.png') })
     await page.getByRole('button', { name: 'Stop' }).click()
     await page.locator('.cursor').waitFor({ state: 'detached' })
   }
+
+  step('slow it down while it plays, without stopping it, and put it back')
+  await page.getByRole('button', { name: 'Play recording' }).click()
+  await page.locator('.cursor').waitFor({ timeout: 6000 })
+  await page.waitForTimeout(1000)
+  await page.getByRole('button', { name: 'Slower' }).click()
+  await page.getByRole('button', { name: 'Slower' }).click()
+  assert.equal(await page.getByLabel('Speed', { exact: true }).textContent(), '90%')
+  await page.getByText(/Heard at 10\d bpm, played at 9\d/).waitFor()
+  await page.getByText('The recording plays 2 semitones higher, slower.').waitFor()
+  await page.locator('.cursor').waitFor({ timeout: 6000 })
+  assert.equal(await page.getByRole('button', { name: 'Stop' }).count(), 1, 'it went on playing')
+  await audible(page)
+  await page.screenshot({ path: resolve(out, 'shifted.png') })
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await page.getByRole('button', { name: 'Faster' }).click()
+  await page.getByRole('button', { name: 'Faster' }).click()
+  assert.equal(await page.getByLabel('Speed', { exact: true }).textContent(), '100%')
 
   step('duplicate the version and edit only the copy')
   await page.getByRole('button', { name: 'Duplicate' }).click()
@@ -186,6 +229,7 @@ try {
 
   step('open it on a phone, offline, and add a strum to it')
   const phoneContext = await laptop.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark' })
+  await phoneContext.addInitScript(listenIn)
   const phone = watch(await phoneContext.newPage())
   await phone.goto(url)
   await phone.evaluate(() => navigator.serviceWorker.ready)
@@ -200,6 +244,12 @@ try {
   await phone.waitForTimeout(500)
   await fits(phone)
   await phone.screenshot({ path: resolve(out, 'phone-song.png'), fullPage: true })
+
+  step('play the transposed take, offline')
+  await phone.getByRole('button', { name: 'Play recording' }).click()
+  await phone.locator('.cursor').waitFor({ timeout: 6000 })
+  await audible(phone)
+  await phone.getByRole('button', { name: 'Stop' }).click()
 
   step('correct a note by touch, without the page jumping')
   await phone.getByText('16 notes, corrected by hand.').waitFor()
@@ -390,8 +440,8 @@ try {
     symlinkSync(resolve(root, 'node_modules'), join(released, 'node_modules'), 'junction')
     await build({ root: released, logLevel: 'error' })
     const profile = join(released, 'profile')
-    const at = 'http://localhost:4180/'
-    const serve = (dir) => preview({ root: dir, logLevel: 'error', preview: { port: 4180, strictPort: true } })
+    const at = `http://localhost:${port + 1}/`
+    const serve = (dir) => preview({ root: dir, logLevel: 'error', preview: { port: port + 1, strictPort: true } })
     const open = () => chromium.launchPersistentContext(profile, {
       channel: 'msedge', serviceWorkers: 'block', viewport: { width: 1280, height: 900 },
       args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`],

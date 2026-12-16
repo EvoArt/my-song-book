@@ -1,7 +1,7 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
 import { toFloat } from '../core/dsp/wav'
-import { activeVersion, bornAt, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
+import { activeVersion, bornAt, KIND_NAMES, looseScrap, shiftOf, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { same } from '../core/same'
 import { allRecordings, deleteScrap, loadRecording, loadScraps, loadSongs, looseRecordings, removeScrap, removeSong, saveScrap, saveSong } from '../platform/db'
 import { play, stop } from '../platform/player'
@@ -158,7 +158,8 @@ export const hearScrap = (scrap: Scrap) =>
     const r = await loadRecording(activeVersion(scrap).recordingId)
     if (!r) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
-    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate }], () => {
+    const shift = shiftOf(activeVersion(scrap).edits)
+    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate, shift, voice: scrap.kind === 'tune' }], () => {
       if (heard.id === scrap.id) heard.id = ''
     })
   })

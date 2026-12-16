@@ -114,8 +114,13 @@ export interface Edits {
   octave?: number
   /** The key it was sung in, if the user has corrected the guess. As sung, before transposing. */
   key?: Key
-  /** Semitones added to everything written. */
+  /** Semitones added to everything written, and to the recording when it plays. */
   transpose?: number
+  /**
+   * How fast the recording plays, and the written tune with it: 0.5 is half speed. Absent means as it was recorded. The
+   * pitch stays where `transpose` puts it. Not the same as `tempo`, which is how the take is read.
+   */
+  speed?: number
   /** Absent means 4. */
   beatsPerBar?: number
   /**
@@ -126,6 +131,16 @@ export interface Edits {
   /** The chords the user chose to go with the tune. */
   chords?: Chart
 }
+
+/** A recording's pitch and speed, changed apart from each other while it plays. The audio itself is never changed. */
+export interface Shift {
+  semitones: number
+  /** 0.5 is half speed. */
+  rate: number
+}
+
+/** How a version's recording sounds: in the key it is written in, at the speed chosen. */
+export const shiftOf = (edits: Edits): Shift => ({ semitones: edits.transpose ?? 0, rate: edits.speed ?? 1 })
 
 export interface Version {
   id: Id
