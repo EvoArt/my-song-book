@@ -48,6 +48,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, chord shapes and the capo, tab fingering, notation (alphaTex) |
+| `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
@@ -80,10 +81,19 @@ only the page. `speed` is how fast it plays; `tempo` is how the take is read, an
 may refuse. A stretch node works on silence for as long as it exists, so nodes are kept and used again, and the audio
 context is suspended when nothing plays.
 
-**Give a stretch node one change at a time.** `schedule` forgets every change still to come, so scheduling a start and
-then a stop cancels the start and plays nothing. Every shifted take was silent because of that, while every test passed: the
+**Give a stretch node its changes only through `schedule` in `player.ts`.** The node's own `schedule` forgets every change still
+to come, so scheduling a start and then a stop cancels the start and plays nothing. A warp needs many changes, and gets them by
+passing `outputTime: NaN`, which relies on how version 1.3.2 is written. So the version is exact in `package.json`. Do not
+raise it without `npm run measure:shift`. Every shifted take was silent because of that, while every test passed: the
 cursor follows the clock, not the sound. The end-to-end run now listens to the speakers (`audible`). Use it for anything new
 that plays.
+
+**Times in `Traits` are as heard, not as recorded.** `edits.grid` pulls a take to a steady beat, and `traitsOf` gives its start, end
+and beats after that, with the `warp` that took them there. `momentAt` goes back to the recording and `heardAt` forward. The
+page and how the take is read (`write`) know nothing of it: `beats` there are always as recorded, and chords are saved on those.
+
+**A scrap that follows another's beat is moved differently each time round,** so each time is rendered by itself, a few at once.
+The one the others are fitted to is never moved.
 
 **A trial changes no scrap.** The fit and the nudges are on its pieces (`trial.ts`), never in `Edits`. It is kept in
 `localStorage` so that a find is not lost, and is not synced. Nothing is fitted until the user asks, and every change goes
@@ -229,8 +239,17 @@ estimate once and silently emptied about half of all takes.
   where it should. Nobody has listened to it, and how natural a shifted voice or guitar sounds is still the open question.
 
 * Fitting (2026-12-16): four synthetic hums fitted to synthetic strums come back from `listen` in the strum's key, at its
-  tempo, within 5 cents of its tuning. Their notes are 55 to 110 ms (RMS) off its beats, because the hums speed up by 8%
-  and one speed cannot follow that. Nobody has listened to a fit.
+  tempo, within 5 cents of its tuning. Their notes were 55 to 110 ms (RMS) off its beats, because the hums speed up by 8%
+  and one speed cannot follow that. Following the beat, below, is what was done about it. Nobody has listened to a fit.
+
+* Pulling to the beat (2026-12-16): four synthetic hums, 25 to 43 ms (RMS) from a steady beat, come back from `listen` at 3 to 7
+  ms with the same pitches, and a synthetic strum goes from 36 to 14 ms. On 20 s each of a real singer and a real guitar from
+  sam, nine in ten of the speeds between one sound and the next are within about 80% and 130% of the original, and the extremes
+  are 63% and 131%. That says how hard it pulls, not how it sounds. Nobody has listened to one.
+
+* Following a beat (2026-12-16): the four hums under "Fitting" come within 12 to 16 ms (RMS) of the strum's beats, and 6 cents of
+  its tuning. Without following they are 56 to 110 ms off. A synthetic riff going round under a hum that speeds up, mixed by the
+  app, has its strokes 5 ms (median) from the hum's beats, against 60. Nobody has listened to one.
 
 * Going round (2026-12-16): a synthetic two-bar strum goes round twice under a synthetic hum that speeds up, and starts
   9 ms from the hum's notes each time. One tune, one strum, and nobody has listened.

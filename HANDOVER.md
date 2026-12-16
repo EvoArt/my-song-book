@@ -5,8 +5,9 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
-* 0.9.0: chords put in by hand, chord shapes and a capo. Made on the branch `chord-shapes`, from 0.8.0, and released from `main`.
-  The user asked for the release. Everything in M2 that needs no real recording is now done, except recording along.
+* 0.10.0: recordings can be pulled to the beat, and a fitted scrap follows the other's beat. The first item of M3. Made on the
+  branch `gridding`, from 0.9.0, and released from `main`. The user asked for the release.
+* 0.9.0: chords put in by hand, chord shapes and a capo. Everything in M2 that needs no real recording is now done, except recording along.
 * 0.8.0: old ideas are brought up again, which finishes piece C, and with it A to C.
 * 0.7.0: a scrap can go round under another, and arrangements can be kept. That finishes piece B and the first half of C.
   It was made on the branch `arrangements`, from 0.6.1, and released from `main`.
@@ -83,7 +84,7 @@ Key and speed of one recording:
   `{ semitones, rate }`. Sync and song files carry it as part of the version, without any change.
 * `play` takes `from`, seconds of playing to skip. Stretch nodes are pooled, and the context is suspended when nothing
   plays. A voice (a scrap of kind tune) gets formant compensation.
-* As first built, every shifted take was silent. See "Give a stretch node one change at a time" in `CLAUDE.md`.
+* As first built, every shifted take was silent. See "Give a stretch node its changes only through `schedule`" in `CLAUDE.md`.
 
 Trying scraps together (`#/try`, from the first page, a song or a scrap):
 
@@ -112,8 +113,6 @@ tries two scraps together on a 360px screen and listens to the speakers. Not tri
 
 ## Known and left alone, from B
 
-* One speed cannot follow a hum that speeds up. Such a tune comes in right and drifts off the other's beat. Gridding (M3)
-  is the answer: the beat maps to warp by are there.
 * The key of a strum is sometimes a neighbour of the right one, a fifth away. There is nowhere to correct the key or tempo
   of a strum, as its card has no such controls. In a trial it can be nudged.
 * A loose take is heard as a tune until the user says what it is, so a strum not filed yet fits badly.
@@ -167,8 +166,6 @@ measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, an
 ## Known and left alone, from C
 
 * An arrangement cannot be played from a list, only opened.
-* If the first in a stack goes round and a drifting hum is put on top, the hum is fitted to it and drifts, as before. Put the hum
-  first and the riff keeps to it.
 * If a round is not whole bars, what comes after it lines up with bars counted from the first time round, not the last.
 * The search box on the first page does not look through arrangements.
 * An idea changed on a device whose clock is wrong, and ahead, is not brought up until that time has passed.
@@ -196,13 +193,44 @@ Decided without asking, and easy to change if the user disagrees:
 
 How it was checked: `npm test`, and `npm run e2e`, screenshots looked at. Not tried: Android, a guitarist, and any human ear.
 
+## What 0.10.0 came to: pulling to the beat
+
+* `Edits.grid`, 0 to 1, is how far each sound is pulled to a steady beat at the take's own tempo. Absent means not at all. Under
+  Edit it is "Pull to the beat", in steps of 25%. Everything played with the recording follows it. Sync and song files carry it
+  as part of the version. An older version ignores it and keeps it.
+* It works for strums too. A strum is listened to the first time this is asked for, and the card says if no beat was found.
+* `Fit.beat` in a trial: each sound goes to its place on the other's page, so both can drift. It needs the speed and the start
+  fitted. "Fit them together" turns it on. Arrangements kept before have it off, and sound as they did.
+* `grid.ts` has the warps. They go through Signalsmith Stretch in the same pass as key and speed.
+* Fixed on the way: changing key or speed several times quickly while a take played could stop it, or leave it playing with no
+  cursor and the wrong button. `starts` and `sounding` in `ScrapCard` are for that. The end-to-end run now taps quickly.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* "Fit them together" follows the beat all the way. On a real singer that moves notes about as far as the figures in `CLAUDE.md`
+  say. If it sounds unnatural, follow only the drift, by smoothing the pins over a few beats, or leave it off until asked for.
+* Every sound is pulled, with no choice of only the beats or only the drift. Less strength is the way to keep some of the feel.
+
+Known and left alone:
+
+* It is only as good as the reading of the rhythm. A note read in the wrong place is moved to the wrong place, and an attack
+  that was not there is a pin like any other. Correcting the tune by hand corrects the pull too. For a strum there is no such way.
+* Triplets and swing are pulled to sixteenths.
+* A scrap follows what it is put on top of, or comes after. If the user fits the others to the second in a stack, the first does
+  not follow it.
+* Following a drifting tune, a riff is rendered anew for each time round, three at once. Not timed on a phone.
+
+How it was checked: `npm test`, with `SEEDS=4000` for sync, `npm run measure:shift`, `npm run measure:trial`, and `npm run e2e`,
+screenshots looked at. Not tried: Android, and any human ear.
+
 ## Next
 
-1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`. Better still, two
+1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`, now with
+   takes pulled to the beat beside the originals. Better still, two
    real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
 2. What is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
 3. Without one: recording along to a click or another scrap (M2), though its latency has to be measured on the user's own
-   devices; or gridding (M3), which is what a fit of a drifting hum needs, and can be measured on synthetic hums.
+   devices; or autotune (M3), which can use `heard` and the written notes, but is the one most in need of a listener.
 
 ## Known and left alone
 
@@ -241,9 +269,9 @@ Wanted, and next, now that A to C are done. Start with a real strum recording of
 
 ## Waiting on the user
 
-1. How a shifted voice sounds, and whether two fitted ideas sound together.
+1. How a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.9.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.10.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 4. Whether sync works on the real phone with Syncthing.
 

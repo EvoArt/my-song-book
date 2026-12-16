@@ -5,14 +5,16 @@
   import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { accompany, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
+  import { heardAt, momentAt, pull, type Warp } from '../core/music/grid'
   import { placeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
   import { sheetFor, write, type Listening } from '../core/transcribe'
+  import { traitsOf } from '../core/trial'
   import { loadRecording } from '../platform/db'
-  import { listenTo } from '../platform/listener'
+  import { listenTo, warpOf } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import NoteTools from './NoteTools.svelte'
@@ -55,8 +57,10 @@
     trying = null
   })
 
+  /** A strum is only listened to for its beat, and only once somebody wants it pulled there. */
+  const toHear = $derived(scrap.kind === 'tune' || !!version.edits.grid)
   $effect(() => {
-    if (scrap.kind !== 'tune') return
+    if (!toHear) return
     const id = recordingId
     void tries
     let stale = false
@@ -89,7 +93,11 @@
   const speed = $derived(version.edits.speed ?? 1)
   const beatsPerBar = $derived(version.edits.beatsPerBar ?? 4)
   const capo = $derived(version.edits.capo ?? 0)
-  const written = $derived(listening && write(listening, version.edits))
+  const written = $derived(scrap.kind === 'tune' ? listening && write(listening, version.edits) : null)
+  /** How far the recording is pulled to a steady beat, and where each beat is heard then. */
+  const grid = $derived(version.edits.grid ?? 0)
+  const beats = $derived(written ? pull(written.beats, written.tempo, grid).beats : [])
+  const beatless = $derived(!!grid && !!listening && traitsOf(scrap.kind, version.edits, listening).tempo === null)
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
   const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
   /** The chords the user chose, as sung. */
@@ -143,11 +151,11 @@
     })
   }
 
-  /** Changes key or speed without stopping: what was playing goes on from the same place, shifted. */
+  /** Changes key, speed or timing without stopping: what was playing goes on from the same place, shifted. */
   async function shift(edits: Partial<Edits>) {
-    // In seconds as written, so the same place is found at the new speed. A quick second tap finds the first still
-    // starting up again, and goes on from where that one would have.
-    const was = resuming ?? (playing ? { what: playing, at: (heard?.position() ?? 0) * speed } : null)
+    // As a moment of the recording, or of the page, so the same place is found again. A quick second tap finds the first
+    // still starting up again, and goes on from where that one would have.
+    const was = resuming ?? (playing ? { what: playing, at: momentAt(moved, (heard?.position() ?? 0) * speed) } : null)
     resuming = was
     const mine = ++shifts
     await edit(edits)
@@ -157,12 +165,16 @@
   }
   let resuming: { what: Source; at: number } | null = null
   let shifts = 0
+  /** How the sounds of what is playing are moved. */
+  let moved: Warp = []
   const speeds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.33, 1.5, 1.75, 2]
   function faster(by: 1 | -1) {
     const i = speeds.findIndex((s) => s >= speed - 1e-9)
     const next = speeds[Math.max(0, Math.min(speeds.length - 1, by > 0 ? (speeds[i] > speed + 1e-9 ? i : i + 1) : i - 1))]
     if (next !== speed) void shift({ speed: next === 1 ? undefined : next })
   }
+
+  const pullBy = (by: number) => shift({ grid: Math.min(1, Math.max(0, grid + by)) || undefined })
 
   const tune = $derived<Tune | null>(written && { notes: written.notes, beats: written.beats, tempo: written.tempo })
   const note = $derived(chosen === null ? null : (sheet?.notes[chosen] ?? null))
@@ -241,33 +253,41 @@
     if (key) void edit({ key: transposeKey(key, -transpose) })
   }
 
-  /** `from` is seconds in, at the speed it was recorded or written; playing again from where a change was made. */
-  const start = (what: Source, from = 0) =>
+  let starts = 0
+  /** Which start `playing` is about. An earlier one may only now be ending, stopped by the one that took its place. */
+  let sounding = 0
+  /**
+   * `resume` is a moment of the recording, or of the page as written, to play again from after a change. It may be the very
+   * beginning. Without it, what is playing already is stopped.
+   */
+  const start = (what: Source, resume?: number) =>
     attempt(async () => {
-      const again = playing === what && !from
+      const again = playing === what && resume === undefined
       stop()
       if (again) return
+      const mine = ++starts
       const layers: Layer[] = []
       let place: (seconds: number) => number | null = () => null
+      const warp = what === 'tune' ? [] : await warpOf(scrap.kind, version)
 
       if (what !== 'tune') {
         const r = await loadRecording(recordingId)
         if (!r) throw new Error('This recording is not on this device. If it was made on another one, it may still be on its way.')
-        layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' })
-        if (written?.notes.length) place = (s) => tickAt(written.beats, written.tempo, s * speed)
+        layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), warp, voice: scrap.kind === 'tune' })
+        if (written?.notes.length) place = (s) => tickAt(beats, written.tempo, s * speed)
       }
       if (what === 'both' && written) {
         // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
         const notes = written.notes.map((n) => ({
-          start: timeAt(written.beats, written.tempo, n.tick) / speed,
-          end: timeAt(written.beats, written.tempo, n.tick + n.length) / speed,
+          start: timeAt(beats, written.tempo, n.tick) / speed,
+          end: timeAt(beats, written.tempo, n.tick + n.length) / speed,
           midi: n.pitch + transpose + written.tuning / 100,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.6 })
       }
       if (what === 'chords' && written && sheet) {
         // Under the voice: at the tuning and timing it was sung with, shifted as the voice is.
-        const under = accompany(sheet.chords, endOf(written.notes, sheet.chords), beatsPerBar, (t) => timeAt(written.beats, written.tempo, t) / speed, capo)
+        const under = accompany(sheet.chords, endOf(written.notes, sheet.chords), beatsPerBar, (t) => timeAt(beats, written.tempo, t) / speed, capo)
           .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
       }
@@ -285,17 +305,23 @@
         place = (s) => first + (s * tempo * speed * PPQ) / 60
       }
 
+      // Overtaken by a quicker tap while it was getting ready.
+      if (mine !== starts) return
+      sounding = mine
       playing = what
+      moved = warp
       attend(scrap.id)
       const now = await play(
         layers,
         () => {
+          if (mine !== sounding) return
           playing = null
           tick = null
           heard = null
         },
-        from / speed,
+        heardAt(warp, resume ?? 0) / speed,
       )
+      if (mine !== sounding) return
       heard = now
       const follow = () => {
         if (playing !== what || heard !== now) return
@@ -360,7 +386,7 @@
   </div>
 
   {#if editing}
-    <div class="settings" aria-label="Key and speed">
+    <div class="settings" aria-label="Key, speed and timing">
       <div>
         <span>Transpose</span>
         <button aria-label="Down a semitone" onclick={() => shift({ transpose: transpose - 1 || undefined })}>−</button>
@@ -373,6 +399,17 @@
         <output aria-label="Speed">{Math.round(speed * 100)}%</output>
         <button aria-label="Faster" onclick={() => faster(1)} disabled={speed >= speeds.at(-1)!}>+</button>
       </div>
+      <div>
+        <span>Pull to the beat</span>
+        <button aria-label="Pull it less" onclick={() => pullBy(-0.25)} disabled={!grid}>−</button>
+        <output aria-label="Pulled to the beat">{Math.round(grid * 100)}%</output>
+        <button aria-label="Pull it more" onclick={() => pullBy(0.25)} disabled={grid >= 1}>+</button>
+      </div>
+      {#if beatless}
+        <p class="small warn">No beat was found in this take, so there is nothing to pull it to.</p>
+      {:else if grid}
+        <p class="small muted">{grid < 1 ? `Each ${scrap.kind === 'tune' ? 'note' : 'stroke'} is moved ${Math.round(grid * 100)}% of the way to a steady beat` : `Each ${scrap.kind === 'tune' ? 'note' : 'stroke'} is moved onto a steady beat`}, without changing its pitch.{transpose || speed !== 1 ? '' : ' The audio itself is not changed.'}</p>
+      {/if}
       {#if transpose || speed !== 1}
         <p class="small muted">The recording plays {transpose ? `${Math.abs(transpose)} semitone${Math.abs(transpose) > 1 ? 's' : ''} ${transpose > 0 ? 'higher' : 'lower'}` : 'at its own pitch'}{speed !== 1 ? `, ${speed > 1 ? 'faster' : 'slower'}` : ''}. The audio itself is not changed.</p>
       {/if}

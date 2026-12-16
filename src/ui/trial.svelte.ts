@@ -25,7 +25,7 @@ const empty = (): Bench => ({ pieces: [], leadId: null, fitted: false, keptId: n
 function remembered(): Bench {
   try {
     const kept = JSON.parse(localStorage.getItem(PLACE) ?? 'null')
-    if (Array.isArray(kept?.pieces)) return { ...whole(kept), fitted: !!kept.fitted, keptId: kept.keptId ?? null, kept: kept.kept ?? null }
+    if (Array.isArray(kept?.pieces)) return { ...whole(kept), fitted: !!kept.fitted, keptId: kept.keptId ?? null, kept: kept.kept ? whole(kept.kept) : null }
   } catch {
     // Unreadable or not allowed: start afresh.
   }
@@ -70,7 +70,7 @@ const layout = (): Trial => copy({ pieces: bench.now.pieces, leadId: bench.now.l
 /** Puts a kept one on the bench. Undo brings back what was there. */
 export function open(a: Arrangement): void {
   const kept = whole(copy(a.layout))
-  change((b) => Object.assign(b, { ...copy(kept), fitted: kept.pieces.some((p) => p.fit.key || p.fit.speed || p.fit.start), keptId: a.id, kept }))
+  change((b) => Object.assign(b, { ...copy(kept), fitted: kept.pieces.some((p) => Object.values(p.fit).some(Boolean)), keptId: a.id, kept }))
 }
 
 /** The arrangement on the bench, if it is one that is still kept. */
@@ -114,11 +114,11 @@ export function tryWith(scrap: Scrap): void {
 /** All of the fit, for every piece. */
 export const fitAll = () => change((b) => {
   b.fitted = true
-  for (const p of b.pieces) p.fit = { key: true, speed: true, start: true }
+  for (const p of b.pieces) p.fit = { key: true, speed: true, start: true, beat: true }
 })
 
 /** As they were recorded, nudges and all. */
 export const unfit = () => change((b) => {
   b.fitted = false
-  for (const p of b.pieces) Object.assign(p, { fit: { key: false, speed: false, start: false }, semitones: 0, speed: 1, beats: 0, seconds: 0 })
+  for (const p of b.pieces) Object.assign(p, { fit: { key: false, speed: false, start: false, beat: false }, semitones: 0, speed: 1, beats: 0, seconds: 0 })
 })

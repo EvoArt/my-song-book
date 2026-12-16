@@ -2,20 +2,23 @@ import { describe, expect, test } from 'vitest'
 import type { Edits, ScrapKind } from '../src/core/model'
 import { listen } from '../src/core/transcribe'
 import { AS_NEEDED, carryOn, layOut, mixDown, nearestShift, nearestSpeed, newPiece, traitsOf, trim, whole, type Piece, type Traits } from '../src/core/trial'
+import { heardAt, momentAt } from '../src/core/music/grid'
+import { timeAt } from '../src/core/music/rhythm'
 import { HUMAN, perform, TUNES } from './support/hum'
 import { CAMPFIRE, strum } from './support/strum'
 
 const C = { tonic: 0, mode: 'major' } as const
 /** Four bars of four at `tempo`, starting a second in, first note on the one. */
 const plain = (tempo: number, more: Partial<Traits> = {}): Traits => ({
-  from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
+  warp: [], from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
 })
 const trial = (all: Record<string, Traits>, ...changes: Partial<Piece>[]) => {
   const ids = Object.keys(all)
   const pieces = ids.map((id, i) => ({ ...newPiece(id, id), ...changes[i] }))
   return { trial: { pieces, leadId: null as string | null }, traits: new Map(Object.entries(all)) }
 }
-const ON = { key: true, speed: true, start: true }
+const ON = { key: true, speed: true, start: true, beat: false }
+const ALL = { ...ON, beat: true }
 
 describe('fitting', () => {
   test('keys meet on the same notes, by the shortest way', () => {
@@ -201,6 +204,95 @@ describe('going round', () => {
   test('one kept by an earlier version plays once, whichever take is in use', () => {
     const { times: _, roundBeats: __, role: ___, versionId: ____, ...old } = newPiece('a', 's', true)
     expect(whole({ pieces: [old as Piece], leadId: null }).pieces).toEqual([newPiece('a', 's', true)])
+  })
+})
+
+describe('keeping to the beat of another', () => {
+  /** Beats that each last `by` times as long as the one before, starting a second in. */
+  const uneven = (tempo: number, by: number, more: Partial<Traits> = {}, count = 17) => {
+    let time = 1
+    const beats = Array.from({ length: count }, (_, i) => ({ time: (time += i ? (60 / tempo) * by ** (i - 1) : 0), tick: i * 480 }))
+    return plain(((count - 1) * 60) / (time - 1), { beats, done: time, to: time + 0.2, ...more })
+  }
+  /** When each beat of a piece is heard, the nth time round. */
+  const heard = (p: ReturnType<typeof layOut>[number], t: Traits, pass = 0) => t.beats.map((b) => p.passes[pass] + heardAt(p.warps[pass], momentAt(t.warp, b.time)) / p.shift.rate)
+  const apart = (x: number[], y: number[]) => Math.max(...x.map((v, i) => Math.abs(v - y[i])))
+
+  test('every beat of one that speeds up lands on the beats of one that slows down', () => {
+    const all = { a: uneven(100, 1.01), b: uneven(120, 0.99) }
+    const loose = trial(all, {}, { over: true, fit: ON })
+    const before = layOut(loose.trial, loose.traits)
+    expect(apart(heard(before[0], all.a), heard(before[1], all.b))).toBeGreaterThan(0.3)
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL })
+    const [a, b] = layOut(t, traits)
+    expect(a).toMatchObject({ follows: false, warps: [[]] })
+    expect(b.follows).toBe(true)
+    expect(apart(heard(a, all.a), heard(b, all.b))).toBeLessThan(1e-6)
+    expect(b.start).toBeCloseTo(a.start)
+    expect(Math.abs(b.end - a.end)).toBeLessThan(0.1)
+  })
+
+  test('it can still be nudged off it, and one that comes after keeps the same steady beat', () => {
+    const all = { a: uneven(100, 1.01), b: uneven(120, 0.99) }
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL, seconds: 0.05 })
+    const [a, b] = layOut(t, traits)
+    for (const [i, x] of heard(b, all.b).entries()) expect(x - heard(a, all.a)[i]).toBeCloseTo(0.05)
+    const after = trial({ a: plain(100), b: all.b }, {}, { fit: ALL })
+    const [, c] = layOut(after.trial, after.traits)
+    heard(c, all.b).forEach((x, i) => expect(x).toBeCloseTo((16 + i) * 0.6))
+  })
+
+  test('going round, each time is moved to fit where it falls', () => {
+    const all = { a: uneven(100, 0.99), b: uneven(100, 1.01, {}, 8) }
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL, times: AS_NEEDED })
+    const [a, b] = layOut(t, traits)
+    expect([b.round, b.passes.length]).toEqual([8, 2])
+    const tune = heard(a, all.a)
+    expect(apart(heard(b, all.b, 0), tune.slice(0, 8))).toBeLessThan(1e-6)
+    expect(apart(heard(b, all.b, 1), tune.slice(8, 16))).toBeLessThan(1e-6)
+    expect(b.warps[0]).not.toEqual(b.warps[1])
+  })
+
+  test('one counted at half the speed goes to every other beat', () => {
+    const all = { a: uneven(120, 0.99), b: uneven(60, 1.01, {}, 8) }
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL })
+    const [a, b] = layOut(t, traits)
+    expect(apart(heard(b, all.b), heard(a, all.a).filter((_, i) => i % 2 === 0))).toBeLessThan(1e-6)
+  })
+
+  test('not at another speed, nor off the bar, nor the one the others are fitted to', () => {
+    const all = { a: uneven(100, 1.01), b: uneven(120, 0.99) }
+    for (const b of [{ fit: { ...ALL, speed: false } }, { fit: { ...ALL, start: false } }, { fit: ALL, speed: 0.9 }]) {
+      const { trial: t, traits } = trial(all, {}, { over: true, ...b })
+      expect(layOut(t, traits)[1]).toMatchObject({ follows: false, warps: [[]] })
+    }
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL })
+    expect(layOut({ ...t, leadId: 'b' }, traits)[1]).toMatchObject({ follows: false, warps: [[]], shift: { rate: 1 } })
+  })
+
+  test('a take pulled to the beat by its own settings still goes to the other all the way', () => {
+    const hum = listen(perform(TUNES.odeToJoy.line, { ...HUMAN, seed: 3 }), 48000)
+    const all = { a: uneven(100, 0.99, {}, 33), b: traitsOf('tune', { grid: 0.5 }, hum) }
+    expect(all.b.warp.length).toBeGreaterThan(5)
+    const { trial: t, traits } = trial(all, {}, { over: true, fit: ALL })
+    const [a, b] = layOut(t, traits)
+    const places = all.b.beats.map((m) => a.passes[0] + timeAt(all.a.beats, all.a.tempo!, m.tick))
+    // To the nearest bar, as the hum may start on any.
+    expect(apart(heard(b, all.b), places)).toBeLessThan(0.006)
+  })
+
+  test('playing carries on at the same sound when it is turned on', () => {
+    const all = { a: uneven(100, 1.01), b: uneven(120, 0.99) }
+    const off = trial(all, {}, { over: true, fit: ON })
+    const on = trial(all, {}, { over: true, fit: ALL })
+    const [before, after] = [layOut(off.trial, off.traits), layOut(on.trial, on.traits)]
+    const at = heard(before[1], all.b)[8]
+    expect(carryOn([before[1]], [after[1]], at)).toBeCloseTo(heard(after[1], all.b)[8])
+  })
+
+  test('an arrangement kept before this plays as it did', () => {
+    const { beat: _, ...fit } = ALL
+    expect(whole({ pieces: [{ ...newPiece('a', 's'), fit: fit as Piece['fit'] }], leadId: null }).pieces[0].fit).toEqual(ON)
   })
 })
 

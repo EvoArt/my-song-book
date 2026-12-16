@@ -8,6 +8,7 @@ import {
   allRecordings, deleteScrap, loadArrangements, loadRecording, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
+import { warpOf } from '../platform/listener'
 import { play, stop } from '../platform/player'
 import { attend } from './recall.svelte'
 
@@ -200,13 +201,17 @@ export const hearScrap = (scrap: Scrap) =>
   attempt(async () => {
     const again = heard.id === scrap.id
     stop()
+    heard.id = ''
     if (again) return
-    const r = await loadRecording(activeVersion(scrap).recordingId)
+    const version = activeVersion(scrap)
+    const r = await loadRecording(version.recordingId)
     if (!r) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
     attend(scrap.id)
-    const shift = shiftOf(activeVersion(scrap).edits)
-    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate, shift, voice: scrap.kind === 'tune' }], () => {
+    const warp = await warpOf(scrap.kind, version)
+    // Stopped, or another one started, while this one was being listened to.
+    if (heard.id !== scrap.id) return
+    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate, shift: shiftOf(version.edits), warp, voice: scrap.kind === 'tune' }], () => {
       if (heard.id === scrap.id) heard.id = ''
     })
   })

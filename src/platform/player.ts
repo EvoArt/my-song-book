@@ -7,12 +7,15 @@
 import type { StretchNode } from 'signalsmith-stretch'
 import workletUrl from 'signalsmith-stretch?url'
 import type { Shift } from '../core/model'
+import { heardAt, speeds, type Warp } from '../core/music/grid'
 
 export interface Layer {
   samples: Float32Array<ArrayBuffer>
   sampleRate: number
   gain?: number
   shift?: Shift
+  /** Sounds moved in time, before `shift` changes the speed of the whole. */
+  warp?: Warp
   /** A voice: kept sounding like the same person when its pitch moves. */
   voice?: boolean
 }
@@ -22,7 +25,25 @@ export interface Playing {
   position: () => number
 }
 
-export const isShifted = (s?: Shift): s is Shift => !!s && (s.semitones !== 0 || s.rate !== 1)
+const AS_IT_IS: Shift = { semitones: 0, rate: 1 }
+export const isShifted = ({ shift = AS_IT_IS, warp }: Pick<Layer, 'shift' | 'warp'>): boolean => shift.semitones !== 0 || shift.rate !== 1 || !!warp?.length
+/** How long a layer plays, in seconds. */
+const lasts = ({ samples, sampleRate, shift = AS_IT_IS, warp = [] }: Layer) => heardAt(warp, samples.length / sampleRate) / shift.rate
+
+/**
+ * Has a node play a layer, starting at `output` on its context's clock with what is heard `from` seconds in.
+ *
+ * Given a change, the node forgets every other still to come. So a start and then a stop would cancel the start and play
+ * nothing at all, and there is no stop here: past the end of its audio it is silent anyway. A warp does need many changes.
+ * What the node forgets is decided by comparing times with `outputTime`, and nothing compares with NaN. That is how version
+ * 1.3.2 happens to work, so the version is fixed in `package.json`; `npm run measure:shift` fails if it stops working.
+ */
+function schedule(node: StretchNode, { shift = AS_IT_IS, warp = [], voice }: Layer, output: number, from: number): Promise<unknown> {
+  const { semitones, rate } = shift
+  return Promise.all(speeds(warp, from * rate).map((s, i) => node.schedule({
+    ...(i > 0 && { outputTime: NaN }), output: output + s.at / rate - from, active: true, input: s.moment, rate: rate * s.rate, semitones, formantCompensation: !!voice,
+  })))
+}
 
 let context: AudioContext | null = null
 let spectrum: AnalyserNode | null = null
@@ -79,10 +100,10 @@ export async function atRate(samples: Float32Array<ArrayBuffer>, from: number, t
 
 /** A layer as it would be heard, at its own sample rate, worked out faster than it plays. For trials, and for measuring. */
 export async function render(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
-  const { samples, sampleRate, shift = { semitones: 0, rate: 1 } } = layer
+  const { samples, sampleRate } = layer
   const { default: create } = await import('signalsmith-stretch')
   create.moduleUrl = workletUrl
-  const seconds = samples.length / sampleRate / shift.rate
+  const seconds = lasts(layer)
   // The node needs its own delay's worth of time ahead, as when playing. A guess at it first, as it cannot be asked
   // before the node exists and the node cannot be made before the context.
   const ahead = 0.5
@@ -90,7 +111,7 @@ export async function render(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
   const node = await create(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] })
   if ((await node.latency()) > ahead) throw new Error('The stretch needs more time ahead than was allowed')
   await node.addBuffers([samples])
-  await node.schedule({ output: ahead, active: true, input: 0, ...shift, formantCompensation: !!layer.voice })
+  await schedule(node, layer, ahead, 0)
   node.connect(ctx.destination)
   const out = (await ctx.startRendering()).getChannelData(0)
   return out.slice(Math.round(ahead * sampleRate))
@@ -98,7 +119,7 @@ export async function render(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
 
 /**
  * Resolves once sound has been scheduled. `from` is seconds of playing to skip, as `position` counts them; a shifted
- * layer at rate 2 starts `2 × from` seconds into its own audio.
+ * layer at rate 2 starts `2 × from` seconds into its own audio, if it has no warp.
  */
 export async function play(layers: Layer[], onEnd: () => void, from = 0): Promise<Playing> {
   stop()
@@ -115,7 +136,7 @@ export async function play(layers: Layer[], onEnd: () => void, from = 0): Promis
   const live = layers.filter((l) => l.samples.length)
   const nodes = await Promise.all(
     live.map(async (l) => {
-      if (!isShifted(l.shift)) return null
+      if (!isShifted(l)) return null
       const node = await stretchNode(ctx)
       await node.addBuffers([await atRate(l.samples, l.sampleRate, ctx.sampleRate)])
       return node
@@ -144,15 +165,12 @@ export async function play(layers: Layer[], onEnd: () => void, from = 0): Promis
     const gain = ctx.createGain()
     gain.gain.value = layer.gain ?? 1
     gain.connect(output)
-    const seconds = layer.samples.length / layer.sampleRate
+    const seconds = lasts(layer)
     const node = nodes[i]
-    if (node && layer.shift) {
-      const { rate, semitones } = layer.shift
+    if (node) {
       node.connect(gain)
-      // One change only, and no stop for the end: the node forgets any change still to come when it is given another, so
-      // that would cancel the start and play nothing at all. Past the end of its audio it is silent anyway.
-      void node.schedule({ output: at, active: true, input: from * rate, rate, semitones, formantCompensation: !!layer.voice })
-      end = Math.max(end, at + Math.max(0, seconds / rate - from))
+      void schedule(node, layer, at, from)
+      end = Math.max(end, at + Math.max(0, seconds - from))
     } else {
       const buffer = ctx.createBuffer(1, layer.samples.length, layer.sampleRate)
       buffer.copyToChannel(layer.samples, 0)

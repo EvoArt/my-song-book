@@ -147,8 +147,10 @@ agree about anything. These three come before what is left of M2, and in this or
 
 ### M3: timing and tuning of the audio itself
 
-- [ ] Gridding: warp the recording so its notes land on the beat, strength 0–100%. The beat map from M1 is
-      already the list of warp markers
+- [x] Gridding: warp the recording so its notes land on the beat, strength 0–100%. The beat map from M1 is
+      the list of warp markers (0.10.0, not yet heard by a person)
+- [x] The same for a trial: a scrap fitted to another keeps to its beat all the way, even if both drift (0.10.0, not yet
+      heard by a person)
 - [ ] Autotune: pull sung notes to the written ones, with strength and speed, keeping the voice's character
 - [ ] Two versions of one take side by side with different settings
 

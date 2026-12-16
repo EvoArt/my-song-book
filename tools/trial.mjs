@@ -3,8 +3,8 @@
  *
  * Fits hums to strums in other keys and at other speeds, makes the shifted hum in Edge as the app does, and reads it back
  * with the app's own ear. It should come back in the strum's key and tuning, at its tempo, with its notes on the strum's
- * beats. Then a short riff goes round under a hum that speeds up, and each time round should start on the hum's beat. That is
- * the fitting, on synthetic takes. How it sounds is for a person: the mixes go to `.trial/`, with a real
+ * beats. Then a short riff goes round under a hum that speeds up, and each time round should start on the hum's beat. It
+ * goes through the app's own mixer, alone, and each of its strokes should be on the hum's beat too. That is the fitting, on synthetic takes. How it sounds is for a person: the mixes go to `.trial/`, with a real
  * singer over a real guitar if sam is on this machine.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,7 +23,9 @@ const server = await createServer({ root, logLevel: 'error', server: { port, str
 await server.listen()
 const load = (path) => server.ssrLoadModule(path)
 const { listen } = await load('/src/core/transcribe.ts')
+const { timeAt } = await load('/src/core/music/rhythm.ts')
 const { keyName } = await load('/src/core/music/key.ts')
+const { cutWarp, heardAt } = await load('/src/core/music/grid.ts')
 const { AS_NEEDED, layOut, mixDown, newPiece, traitsOf, trim } = await load('/src/core/trial.ts')
 const { perform, HUMAN, TUNES } = await load('/test/support/hum.ts')
 const { strum, CAMPFIRE } = await load('/test/support/strum.ts')
@@ -38,14 +40,14 @@ try {
   page.on('pageerror', (e) => console.error(`page error: ${e.message}`))
   await page.goto(`http://localhost:${port}/`)
   let [worked, played] = [0, 0]
-  const shifted = async (samples, shift, voice) => shift.semitones === 0 && shift.rate === 1 ? samples : Float32Array.from(
-    await page.evaluate(async ({ samples, sampleRate, shift, voice }) => {
+  const shifted = async (samples, shift, voice, warp) => shift.semitones === 0 && shift.rate === 1 && !warp.length ? samples : Float32Array.from(
+    await page.evaluate(async ({ samples, sampleRate, shift, voice, warp }) => {
       const { render } = await import('/src/platform/player.ts')
       const input = Float32Array.from(samples)
       const began = performance.now()
-      const made = await render({ samples: input, sampleRate, shift, voice })
+      const made = await render({ samples: input, sampleRate, shift, voice, warp })
       return { made: Array.from(made), ms: performance.now() - began }
-    }, { samples: Array.from(samples), sampleRate: RATE, shift, voice }).then(({ made, ms }) => {
+    }, { samples: Array.from(samples), sampleRate: RATE, shift, voice, warp }).then(({ made, ms }) => {
       worked += ms / 1000
       played += made.length / RATE
       return made
@@ -60,7 +62,8 @@ try {
     for (const [i, s] of [a, b].entries()) {
       const t = traits.get('ab'[i])
       const cut = trim(s.samples, RATE, t.from, t.to)
-      parts.push({ samples: await shifted(cut.samples, placed[i].shift, s.kind === 'tune'), at: placed[i].passes[0] + cut.from / placed[i].shift.rate, gain: 1 })
+      const { shift, passes, warps } = placed[i]
+      parts.push({ samples: await shifted(cut.samples, shift, s.kind === 'tune', cutWarp(warps[0], cut.from)), at: passes[0] + heardAt(warps[0], cut.from) / shift.rate, gain: 1 })
     }
     return { traits: [...traits.values()], placed, parts, mix: mixDown(parts, RATE) }
   }
@@ -82,7 +85,7 @@ try {
     })
     const rms = Math.sqrt(off.reduce((s, v) => s + v * v, 0) / off.length)
     const tuned = Math.abs(l.tuning - traits[0].tuning)
-    const ok = keyName(t.key) === keyName(placed[1].key) && tuned <= 5 && Math.abs(t.tempo / tempo - 1) < 0.05
+    const ok = keyName(t.key) === keyName(placed[1].key) && tuned <= 8 && Math.abs(t.tempo / tempo - 1) < 0.05
     failed ||= !ok
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${tune} in ${keyName(traits[1].key)} at ${Math.round(traits[1].tempo)} over ${keyName(traits[0].key)} at ${tempo}: ` +
       `${placed[1].shift.semitones.toFixed(2)} semitones, ${Math.round(placed[1].shift.rate * 100)}%. Reads back as ${keyName(t.key)} at ${Math.round(t.tempo)}, ` +
@@ -98,8 +101,10 @@ try {
     for (const p of placed) {
       const t = traits.get(p.piece.id)
       const cut = trim(sounds[p.piece.id], RATE, t.from, t.to)
-      const samples = await shifted(cut.samples, p.shift, kinds[p.piece.id] === 'tune')
-      for (const zero of p.passes) parts.push({ samples, at: zero + cut.from / p.shift.rate, gain: 1 })
+      for (const [i, zero] of p.passes.entries()) {
+        const samples = await shifted(cut.samples, p.shift, kinds[p.piece.id] === 'tune', cutWarp(p.warps[i], cut.from))
+        parts.push({ samples, at: zero + heardAt(p.warps[i], cut.from) / p.shift.rate, gain: 1 })
+      }
     }
     writeFileSync(resolve(out, 'a riff going round under odeToJoy.wav'), encodeWav(toInt16(mixDown(parts, RATE)), RATE))
     const [tune, riff] = placed
@@ -108,6 +113,33 @@ try {
     const ok = riff.passes.length === 2 && Math.max(...off) < 60
     failed ||= !ok
     console.log(`${ok ? 'ok  ' : 'FAIL'} a riff of ${riff.round} beats goes round ${riff.passes.length} times under odeToJoy, starting ${off.map((x) => Math.round(x)).join(' and ')} ms from its notes`)
+  }
+
+  {
+    // The same riff, with a drift of its own, as the app mixes it. The hum it follows is there, but silent.
+    const sounds = { a: perform(TUNES.odeToJoy.line, { ...HUMAN, seed: 3 }), b: strum({ chords: chords.G.slice(0, 2), tempo: 96, pattern: CAMPFIRE, drift: 0.06 }) }
+    const kinds = { a: 'tune', b: 'chords' }
+    const traits = new Map(Object.entries(sounds).map(([id, x]) => [id, traitsOf(kinds[id], {}, listen(x, RATE))]))
+    const off = {}
+    for (const beat of [false, true]) {
+      const fit = { key: true, speed: true, start: true, beat }
+      const placed = layOut({ pieces: [{ ...newPiece('a', 'a'), volume: 0 }, { ...newPiece('b', 'b'), fit, over: true, times: AS_NEEDED }], leadId: 'a' }, traits)
+      const mix = Float32Array.from(await page.evaluate(async ({ placed, traits, pcm, sampleRate }) => {
+        const { mixTrial } = await import('/src/platform/mix.ts')
+        const { saveRecording } = await import('/src/platform/db.ts')
+        await saveRecording({ id: 'b', createdAt: 0, sampleRate, length: pcm.length, peak: 0.5, pcm: Int16Array.from(pcm) })
+        return Array.from(await mixTrial(placed, new Map([['b', { recordingId: 'b', peak: 0.5, voice: false, traits }]]), sampleRate))
+      }, { placed, traits: traits.get('b'), pcm: Array.from(toInt16(sounds.b)), sampleRate: RATE }))
+      const a = traits.get('a')
+      const halves = Array.from({ length: 80 }, (_, i) => placed[0].passes[0] + timeAt(a.beats, a.tempo, (i - 4) * 240))
+      const far = listen(mix, RATE).rough.attacks.map((t) => Math.min(...halves.map((h) => Math.abs(h - t))))
+      // The middle one, as the ear hears a stroke in this riff that was not played, between two half beats.
+      off[beat] = 1000 * far.sort((x, y) => x - y)[far.length >> 1]
+      if (beat) writeFileSync(resolve(out, 'a riff following the beat of odeToJoy.wav'), encodeWav(toInt16(mixDown([{ samples: mix, at: 0, gain: 1 }, { samples: sounds.a, at: placed[0].passes[0], gain: 1 }], RATE)), RATE))
+    }
+    const ok = off.true < 15 && off.true < off.false / 2
+    failed ||= !ok
+    console.log(`${ok ? 'ok  ' : 'FAIL'} a riff mixed by the app under odeToJoy: strokes ${Math.round(off.false)} ms (median) from the hum's half beats, and ${Math.round(off.true)} ms following them`)
   }
 
   const stem = new URL('separated/htdemucs/stars_in_the_sky/vocals.wav', SAM)

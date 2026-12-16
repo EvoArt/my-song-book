@@ -1,7 +1,9 @@
 /** Listening to a recording, off the main thread, once per recording. */
 
-import type { Id } from '../core/model'
+import type { Id, ScrapKind, Version } from '../core/model'
+import type { Warp } from '../core/music/grid'
 import type { Listening } from '../core/transcribe'
+import { traitsOf } from '../core/trial'
 import { cachedListening, cacheListening, loadRecording } from './db'
 
 type Reply = { id: Id; listening: Listening } | { id: Id; error: string }
@@ -34,6 +36,11 @@ export function listenTo(id: Id): Promise<Listening> {
     running.set(id, job)
   }
   return job
+}
+
+/** How the sounds of a version are moved when it plays. Only a take pulled to the beat has to be listened to first. */
+export async function warpOf(kind: ScrapKind, { recordingId, edits }: Version): Promise<Warp> {
+  return edits.grid ? traitsOf(kind, edits, await listenTo(recordingId)).warp : []
 }
 
 async function run(id: Id): Promise<Listening> {

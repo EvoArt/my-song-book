@@ -6,7 +6,8 @@
  */
 
 import { toFloat } from '../core/dsp/wav'
-import type { Id } from '../core/model'
+import type { Id, Shift } from '../core/model'
+import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
 import { mixDown, trim, type Placed, type Traits } from '../core/trial'
 import { loadRecording } from './db'
 import { atRate, isShifted, render } from './player'
@@ -20,8 +21,25 @@ let ready = new Map<string, Promise<Part>>()
 
 interface Part {
   samples: Float32Array<ArrayBuffer>
-  /** Seconds into the recording where it begins. */
+  /** Where in the recording it begins, in seconds. */
   from: number
+}
+
+/** A phone could not make them all at once. Going round to a beat that wanders, there may be dozens. */
+const AT_ONCE = 3
+let working = 0
+const waiting: (() => void)[] = []
+
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (working >= AT_ONCE) await new Promise<void>((go) => waiting.push(go))
+  else working++
+  try {
+    return await work()
+  } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else working--
+  }
 }
 
 export interface Source {
@@ -37,12 +55,21 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
     const { recordingId, peak, voice, traits } = sources.get(p.piece.id)!
-    const key = [recordingId, p.shift.semitones, p.shift.rate, voice, traits.from, traits.to, sampleRate].join()
-    const job = kept.get(key) ?? ready.get(key) ?? prepare(recordingId, traits, p, voice, sampleRate)
-    kept.set(key, job)
-    const { samples, from } = await job
     const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
-    return p.passes.map((zero) => ({ samples, at: zero + from / p.shift.rate, gain }))
+    const [first, last] = [momentAt(traits.warp, traits.from), momentAt(traits.warp, traits.to)]
+    // Following a beat that is not steady, it is moved differently each time round. If not, one is made and used again.
+    return Promise.all(p.passes.map(async (zero, i) => {
+      const warp = p.warps[i].map(({ from, to }) => ({ from: round(from), to: round(to) }))
+      const key = JSON.stringify([recordingId, p.shift, voice, first, last, sampleRate, warp])
+      const job = kept.get(key) ?? ready.get(key) ?? inTurn(async () => {
+        // Once `ready` is up to date. If the trial has changed again by the time its turn comes, nobody is waiting for it.
+        await null
+        return ready.has(key) ? prepare(recordingId, first, last, { shift: p.shift, warp, voice }, sampleRate) : { samples: new Float32Array(0), from: 0 }
+      })
+      kept.set(key, job)
+      const { samples, from } = await job
+      return { samples, at: zero + heardAt(warp, from) / p.shift.rate, gain }
+    }))
   })
   // One that fails is not kept, or it could never be tried again.
   for (const [key, job] of kept) job.catch(() => ready.delete(key))
@@ -50,10 +77,13 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
   return mixDown((await Promise.all(parts)).flat(), sampleRate)
 }
 
-async function prepare(id: Id, traits: Traits, { shift }: Placed, voice: boolean, sampleRate: number): Promise<Part> {
+/** To a tenth of a millisecond, so that two that are the same but for the arithmetic are one. */
+const round = (seconds: number) => Math.round(seconds * 1e4) / 1e4
+
+async function prepare(id: Id, first: number, last: number, how: { shift: Shift; warp: Warp; voice: boolean }, sampleRate: number): Promise<Part> {
   const r = await loadRecording(id)
   if (!r) throw new Error('A recording is not on this device. If it was made on another one, it may still be on its way.')
-  const { samples, from } = trim(toFloat(r.pcm), r.sampleRate, traits.from, traits.to)
-  const shifted = isShifted(shift) ? await render({ samples, sampleRate: r.sampleRate, shift, voice }) : samples
-  return { samples: await atRate(shifted, r.sampleRate, sampleRate), from }
+  const { samples, from } = trim(toFloat(r.pcm), r.sampleRate, first, last)
+  const layer = { ...how, samples, sampleRate: r.sampleRate, warp: cutWarp(how.warp, from) }
+  return { samples: await atRate(isShifted(layer) ? await render(layer) : samples, r.sampleRate, sampleRate), from }
 }

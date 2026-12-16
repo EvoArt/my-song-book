@@ -206,6 +206,12 @@
     return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${round}`
   }
 
+  const beatSays = (p: Piece, laid: Placed) =>
+    laid.tempo === null ? 'None was found in it'
+      : laid.follows ? 'Keeps to the other’s all the way'
+      : p.fit.beat ? 'Needs the speed and start fitted, to one with a beat'
+      : 'Keeps its own'
+
   const byName = (a: Scrap, b: Scrap) => title(a).localeCompare(title(b))
   const groups = $derived(
     [
@@ -263,7 +269,7 @@
     </section>
     <div class="row">
         <button onclick={fitAll} disabled={pieces.length < 2}>Fit them together</button>
-        <button onclick={unfit} disabled={pieces.every((p) => !nudged(p) && !p.fit.key && !p.fit.speed && !p.fit.start)}>As they were</button>
+        <button onclick={unfit} disabled={pieces.every((p) => !nudged(p) && !Object.values(p.fit).some(Boolean))}>As they were</button>
         <button class="quiet" onclick={() => { halt(); clear() }}>Clear</button>
     </div>
   {:else}
@@ -336,6 +342,13 @@
                   <button aria-label="A little later" onclick={() => set(p, { seconds: p.seconds + 0.03 })}>+</button>
                   <button aria-label="A beat later" onclick={() => set(p, { beats: p.beats + 1 })}>+1</button>
                 </div>
+                {#if p.id !== leadId}
+                  <div>
+                    <button aria-label="Fit the beat" title="Move each note or stroke to the other's beat" aria-pressed={p.fit.beat} onclick={() => toggle(p, 'beat')}>Fit</button>
+                    <span>Beat</span>
+                    <output class="wide" aria-label="Beat">{beatSays(p, laid)}</output>
+                  </div>
+                {/if}
               {/if}
               {#if p.times !== 1}
                 <div>

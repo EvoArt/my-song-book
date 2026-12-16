@@ -56,6 +56,8 @@ Then open http://localhost:5173 in Chrome or Edge.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
   like. *Play with chords* plays your own recording over them.
 * To put chords in yourself, tap a beat in the same place. Tap a chord to change it, move it or leave it out.
+* *Pull to the beat*, under *Edit*, moves each note or stroke of a recording towards a steady beat, as far as you like. Your
+  recording itself stays as it is, and 0% plays it just as you made it.
 * Under the music is a box for each chord, showing where the fingers go. Tap one to hear it. *Capo*, under *Edit*, shows what
   you would be playing with a capo on each fret, and which is easiest. The song stays in its key.
 

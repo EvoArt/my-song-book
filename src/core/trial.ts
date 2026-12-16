@@ -2,10 +2,12 @@
  * Trying scraps together: one after another, or on top of each other.
  *
  * Scraps do not have to agree, so a trial plays them as they are unless the user asks for a fit. A fit moves key, speed
- * and start, each of which can be switched off or nudged for every piece. None of it is written into a scrap.
+ * and start, and then each beat onto the other's. Any of these can be switched off for a piece, and the first three
+ * nudged. None of it is written into a scrap.
  */
 
 import { PPQ, shiftOf, type BeatMark, type Edits, type HeardNote, type Id, type Key, type ScrapKind, type Shift } from './model'
+import { heardAt, momentAt, pull, warpBy, type Warp } from './music/grid'
 import { pc, rankChroma, transposeKey } from './music/key'
 import { findRhythm, tickAt, timeAt } from './music/rhythm'
 import { write, type Listening } from './transcribe'
@@ -15,6 +17,8 @@ export interface Fit {
   key: boolean
   speed: boolean
   start: boolean
+  /** Keeps to the other's beat all the way, as neither of them is quite steady. Only at the same speed, and on the bar. */
+  beat: boolean
 }
 
 /** A scrap in a trial. The same scrap may be in it more than once. */
@@ -51,16 +55,25 @@ export interface Trial {
 }
 
 export const newPiece = (id: Id, scrapId: Id, fitted = false): Piece => ({
-  id, scrapId, versionId: null, role: '', over: false, fit: { key: fitted, speed: fitted, start: fitted },
+  id, scrapId, versionId: null, role: '', over: false, fit: { key: fitted, speed: fitted, start: fitted, beat: fitted },
   semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1, times: 1, roundBeats: 0,
 })
 
+const filled = (p: Piece): Piece => {
+  const plain = newPiece(p.id, p.scrapId)
+  return { ...plain, ...p, fit: { ...plain.fit, ...p.fit } }
+}
 /** One kept before pieces could do all they can now, with the rest filled in. */
-export const whole = ({ pieces, leadId }: Trial): Trial => ({ pieces: pieces.map((p) => ({ ...newPiece(p.id, p.scrapId), ...p })), leadId: leadId ?? null })
+export const whole = ({ pieces, leadId }: Trial): Trial => ({ pieces: pieces.map(filled), leadId: leadId ?? null })
 
-/** What a fit needs to know of a scrap, as it plays with its own settings. Guesses, apart from what the user has set. */
+/**
+ * What a fit needs to know of a scrap, as it plays with its own settings. Guesses, apart from what the user has set. Times
+ * are in seconds from the start of the recording as `warp` has it heard, before any change of speed.
+ */
 export interface Traits {
-  /** Seconds into the recording, at its own speed, where the sound starts and stops. */
+  /** How its sounds are moved by its own settings. Empty when they are not. */
+  warp: Warp
+  /** Where the sound starts and stops. */
   from: number
   to: number
   /** Where the music is over. A last strum rings on for longer. */
@@ -69,7 +82,7 @@ export interface Traits {
   key: Key | null
   /** Cents from A = 440. */
   tuning: number
-  /** Beats per minute in the recording, before its own speed. Null when there is no beat to speak of. */
+  /** Beats per minute, before its own speed. Null when there is no beat to speak of. */
   tempo: number | null
   beats: BeatMark[]
   beatsPerBar: number
@@ -81,21 +94,24 @@ export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }
   const own = shiftOf(edits)
   const written = kind === 'tune' && heard.length ? write({ heard, tuning, rough }, edits) : null
   if (written?.notes.length) {
+    const { beats, warp } = pull(written.beats, written.tempo, edits.grid)
+    const done = heard[heard.length - 1].end
     return {
-      from: heard[0].start, to: Math.max(heard[heard.length - 1].end, rough.to), done: heard[heard.length - 1].end,
+      warp, from: heardAt(warp, heard[0].start), to: heardAt(warp, Math.max(done, rough.to)), done: heardAt(warp, done),
       key: transposeKey(edits.key ?? written.keys[0].key, own.semitones), tuning,
-      tempo: heard.length > 1 ? written.tempo : null, beats: written.beats, beatsPerBar, own,
+      tempo: heard.length > 1 ? written.tempo : null, beats, beatsPerBar, own,
     }
   }
   const { from, to, attacks, chroma } = rough
   const pitched = kind !== 'beat' && chroma.some((v) => v > 0)
   const rhythm = attacks.length > 2 ? strumRhythm(attacks, to, edits) : null
+  const { beats, warp } = rhythm ? pull(rhythm.beats, rhythm.tempo, edits.grid) : { beats: [], warp: [] }
   return {
-    from, to,
+    warp, from: heardAt(warp, from), to: heardAt(warp, to),
     // A last strum lasts half a beat at least. If it is on the one, the bar it starts is part of the scrap.
-    done: rhythm ? Math.min(to, attacks[attacks.length - 1] + 30 / rhythm.tempo) : to,
+    done: heardAt(warp, rhythm ? Math.min(to, attacks[attacks.length - 1] + 30 / rhythm.tempo) : to),
     key: pitched ? transposeKey(edits.key ?? rankChroma(chroma)[0].key, own.semitones) : null,
-    tuning: rough.tuning, tempo: rhythm?.tempo ?? null, beats: rhythm?.beats ?? [], beatsPerBar, own,
+    tuning: rough.tuning, tempo: rhythm?.tempo ?? null, beats, beatsPerBar, own,
   }
 }
 
@@ -116,6 +132,10 @@ export interface Placed {
   end: number
   /** Where the start of its recording falls, each time round. The first may be before the trial begins. */
   passes: number[]
+  /** How the sounds of its recording are moved, each time round, by its own settings and to follow the other's beat. */
+  warps: Warp[]
+  /** Whether it keeps to the beat of another. */
+  follows: boolean
   /** How long one time round is, in its own beats. Null when it has no beat. */
   round: number | null
   /** The same in seconds, the first time. */
@@ -150,9 +170,14 @@ interface Laid extends Settled {
   lead: number
   beat: number
   times: number
+  /** How its sounds are moved to follow another's beat, on top of its own warp. Null when it goes its own way. */
+  follow: ((pass: number) => Warp) | null
 }
 
-const musicEnd = (l: Laid) => l.zero(l.times - 1) + l.traits.done / l.shift.rate
+/** When a moment of it is heard, the nth time round. */
+const placeOf = (l: Laid, moment: number, pass: number) => l.zero(pass) + heardAt(l.follow?.(pass) ?? [], moment) / l.shift.rate
+const musicEnd = (l: Laid) => placeOf(l, l.traits.done, l.times - 1)
+const startOf = (l: Laid) => placeOf(l, l.traits.from, 0)
 
 /** `traits` goes by piece. Pieces without any, because their recording is not here, are left out. */
 export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] {
@@ -174,7 +199,7 @@ export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] 
     const over = Math.max(0, ...before.map(musicEnd))
     for (const piece of stack) {
       const t = traits.get(piece.id)!
-      now.push(lay(piece, t, piece === lead ? leader : settle(piece, t, leader), now, before, over))
+      now.push(lay(piece, t, piece === lead ? leader : settle(piece, t, leader), piece === lead, now, before, over))
     }
     // Only now is it known how long the ones that go round as needed are needed.
     const until = Math.max(-Infinity, ...now.filter((l) => l.piece.times !== AS_NEEDED).map(musicEnd))
@@ -187,25 +212,33 @@ export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] 
     before = now
   }
 
-  const startOf = (l: Laid) => l.zero(0) + l.traits.from / l.shift.rate
   const first = Math.min(...all.map(startOf))
   return all.map((l) => {
     const passes = Array.from({ length: l.times }, (_, i) => l.zero(i) - first)
+    const { warp, beats } = l.traits
+    const warps = passes.map((_, i) => {
+      const onto = l.follow?.(i)
+      // Both at once, from the recording as it is. Their pins are at the same sounds.
+      return onto ? warpBy(beats.map((b) => ({ from: momentAt(warp, b.time), to: heardAt(onto, b.time) }))) : warp
+    })
     return {
-      piece: l.piece, shift: l.shift, key: l.key, tempo: l.tempo, round: l.round, every: l.zero(1) - l.zero(0), passes,
-      start: startOf(l) - first, end: passes[passes.length - 1] + l.traits.to / l.shift.rate,
+      piece: l.piece, shift: l.shift, key: l.key, tempo: l.tempo, round: l.round, every: l.zero(1) - l.zero(0), passes, warps,
+      follows: !!l.follow, start: startOf(l) - first, end: placeOf(l, l.traits.to, l.times - 1) - first,
     }
   })
 }
 
-/** `now` is what it plays on top of. If that is nothing, it comes after `before`, which is over at `over`. */
-function lay(piece: Piece, t: Traits, s: Settled, now: Laid[], before: Laid[], over: number): Laid {
+/**
+ * `now` is what it plays on top of. If that is nothing, it comes after `before`, which is over at `over`. One that `leads`
+ * is fitted to nobody, so it keeps its own beat.
+ */
+function lay(piece: Piece, t: Traits, s: Settled, leads: boolean, now: Laid[], before: Laid[], over: number): Laid {
   const { rate } = s.shift
   // What it lines up with: the first of the stack it joins or comes after that has a beat.
   const grid = (now.length ? now : before).find((l) => l.tempo !== null)
   const beat = 60 / (grid?.tempo ?? s.tempo ?? 60 / PLAIN_BEAT)
   const head = t.from / rate
-  const begins = now.length ? now[0].zero(0) + now[0].traits.from / now[0].shift.rate : over
+  const begins = now.length ? startOf(now[0]) : over
   const own = s.tempo === null ? head : timeAt(t.beats, t.tempo!, 0) / rate
   const tick = piece.fit.start && grid && s.tempo !== null ? barFor(grid, head - own, now.length ? { near: begins } : { after: over - beat / 2 }) : null
   const nudge = piece.beats * beat + piece.seconds
@@ -216,18 +249,28 @@ function lay(piece: Piece, t: Traits, s: Settled, now: Laid[], before: Laid[], o
     ? Math.max(PLAIN_BEAT / 2, (t.done - t.from) / rate + BREATH + piece.roundBeats * beat)
     : (timeAt(t.beats, t.tempo!, round * PPQ) - timeAt(t.beats, t.tempo!, 0)) / rate
   let zero = (pass: number) => start + pass * every
-  if (now.length && tick !== null && round !== null) {
-    // At the same speed it keeps to the other's beat each time round, as that one may not be quite steady. One may be
-    // counted at half the speed of the other.
-    const halves = Math.log2(grid!.tempo! / s.tempo!)
-    const step = round * PPQ * 2 ** Math.round(halves)
-    if (Math.abs(halves - Math.round(halves)) < 0.01) zero = (pass) => grid!.line(tick + pass * step) - own + nudge
-  }
-  const line = (at: number) => {
+  let line = (at: number) => {
     const pass = piece.times === 1 || round === null ? 0 : Math.max(0, Math.floor(at / (round * PPQ)))
     return zero(pass) + timeAt(t.beats, t.tempo ?? 60 / PLAIN_BEAT, at - pass * (round ?? 0) * PPQ) / rate
   }
-  return { ...s, piece, traits: t, round, zero, line, lead: own, beat, times: piece.times === AS_NEEDED ? 1 : piece.times }
+  let follow: Laid['follow'] = null
+  if (tick !== null && round !== null) {
+    // One may be counted at half the speed of the other.
+    const halves = Math.log2(grid!.tempo! / s.tempo!)
+    const step = 2 ** Math.round(halves)
+    const agree = Math.abs(halves - Math.round(halves)) < 0.01
+    if (agree && piece.fit.beat && !leads) {
+      // Every sound of it goes to its place on the other's page.
+      const [first] = t.beats
+      line = (at) => grid!.line(tick + at * step) + nudge
+      zero = (pass) => line(first.tick + pass * round * PPQ) - first.time / rate
+      follow = (pass) => warpBy(t.beats.map((b) => ({ from: b.time, to: (line(b.tick + pass * round * PPQ) - zero(pass)) * rate })))
+    } else if (agree && now.length) {
+      // It keeps to the other's beat each time round, as that one may not be quite steady.
+      zero = (pass) => grid!.line(tick + pass * round * PPQ * step) - own + nudge
+    }
+  }
+  return { ...s, piece, traits: t, round, zero, line, lead: own, beat, times: piece.times === AS_NEEDED ? 1 : piece.times, follow }
 }
 
 /**
@@ -305,7 +348,9 @@ export function carryOn(before: Placed[], after: Placed[], at: number): number {
     if (!q) continue
     const head = p.start - p.passes[0]
     const pass = Math.max(0, p.passes.findLastIndex((zero) => zero + head <= at))
-    return Math.max(0, q.passes[Math.min(pass, q.passes.length - 1)] + ((at - p.passes[pass]) * p.shift.rate) / q.shift.rate)
+    const then = Math.min(pass, q.passes.length - 1)
+    const moment = momentAt(p.warps[pass], (at - p.passes[pass]) * p.shift.rate)
+    return Math.max(0, q.passes[then] + heardAt(q.warps[then], moment) / q.shift.rate)
   }
   return Math.min(at, lengthOf(after))
 }

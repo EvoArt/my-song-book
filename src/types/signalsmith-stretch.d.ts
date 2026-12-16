@@ -4,6 +4,8 @@ declare module 'signalsmith-stretch' {
     addBuffers(buffers: Float32Array[]): Promise<number>
     dropBuffers(): Promise<{ start: number; end: number }>
     schedule(change: {
+      /** Not in its README. Changes from this time on are forgotten, and any before it but the last. `NaN` forgets none. */
+      outputTime?: number
       output?: number
       active?: boolean
       input?: number

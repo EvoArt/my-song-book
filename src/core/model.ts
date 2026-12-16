@@ -121,6 +121,11 @@ export interface Edits {
    * pitch stays where `transpose` puts it. Not the same as `tempo`, which is how the take is read.
    */
   speed?: number
+  /**
+   * How far each sound is pulled to a steady beat when the recording plays: 1 is all the way. Absent means not at all. The
+   * tempo it is pulled to is the take's own, as read.
+   */
+  grid?: number
   /** Absent means 4. */
   beatsPerBar?: number
   /** The fret a capo is on, for the tab and the chord shapes. It moves the hands, and neither the key nor the recording. */
