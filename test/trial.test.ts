@@ -10,7 +10,7 @@ import { CAMPFIRE, strum } from './support/strum'
 const C = { tonic: 0, mode: 'major' } as const
 /** Four bars of four at `tempo`, starting a second in, first note on the one. */
 const plain = (tempo: number, more: Partial<Traits> = {}): Traits => ({
-  warp: [], from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
+  warp: [], from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tuned: false, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
 })
 const trial = (all: Record<string, Traits>, ...changes: Partial<Piece>[]) => {
   const ids = Object.keys(all)

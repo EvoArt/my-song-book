@@ -141,6 +141,13 @@ export interface Edits {
    * tempo it is pulled to is the take's own, as read.
    */
   grid?: number
+  /**
+   * How far a voice is pulled into tune when the recording plays: 1 is all the way, to the notes on the page as corrected, in the
+   * singer's own tuning. Absent means not at all. Only for a tune.
+   */
+  inTune?: number
+  /** How closely it is then held to each note. Absent means gently, with every slide and wobble left in. */
+  grip?: 'quick' | 'hard'
   /** Absent means 4. */
   beatsPerBar?: number
   /** The fret a capo is on, for the tab and the chord shapes. It moves the hands, and neither the key nor the recording. */

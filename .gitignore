@@ -6,3 +6,4 @@ dist-apk/
 *.local
 .shift/
 .trial/
+.tune/

@@ -22,7 +22,7 @@ const port = Number(process.env.PORT ?? 5183)
 const server = await createServer({ root, logLevel: 'error', server: { port, strictPort: true } })
 await server.listen()
 const load = (path) => server.ssrLoadModule(path)
-const { listen } = await load('/src/core/transcribe.ts')
+const { listen, retuneOf } = await load('/src/core/transcribe.ts')
 const { timeAt } = await load('/src/core/music/rhythm.ts')
 const { keyName } = await load('/src/core/music/key.ts')
 const { cutWarp, heardAt } = await load('/src/core/music/grid.ts')
@@ -140,6 +140,34 @@ try {
     const ok = off.true < 15 && off.true < off.false / 2
     failed ||= !ok
     console.log(`${ok ? 'ok  ' : 'FAIL'} a riff mixed by the app under odeToJoy: strokes ${Math.round(off.false)} ms (median) from the hum's half beats, and ${Math.round(off.true)} ms following them`)
+  }
+
+  {
+    // A hum whose notes are up to 24 cents out, pulled into tune by the app's own worker and mixer, over a strum that is not heard.
+    const by = [0.18, -0.21, 0.06, 0.24, -0.15, -0.24, 0.12]
+    const sour = perform(TUNES.odeToJoy.line.map(([p, b], i) => [p + by[i % by.length], b]), { ...HUMAN, seed: 3 })
+    const [strummed, hum] = [listen(strum({ chords: [...chords.G, ...chords.G], tempo: 96, pattern: CAMPFIRE, drift: 0 }), RATE), listen(sour, RATE)]
+    const spread = {}
+    let under
+    for (const edits of [{}, { inTune: 1 }, { inTune: 1, grip: 'hard' }]) {
+      const traits = new Map([['a', traitsOf('chords', {}, strummed)], ['b', traitsOf('tune', edits, hum)]])
+      under = traits.get('a').tuning
+      const placed = layOut({ pieces: [{ ...newPiece('a', 'a', true), volume: 0 }, { ...newPiece('b', 'b', true), over: true }], leadId: 'a' }, traits)
+      const mix = Float32Array.from(await page.evaluate(async ({ placed, traits, retune, pcm, sampleRate }) => {
+        const { mixTrial } = await import('/src/platform/mix.ts')
+        const { saveRecording } = await import('/src/platform/db.ts')
+        await saveRecording({ id: 'sour', createdAt: 0, sampleRate, length: pcm.length, peak: 0.5, pcm: Int16Array.from(pcm) })
+        return Array.from(await mixTrial(placed, new Map([['b', { recordingId: 'sour', peak: 0.5, voice: true, traits, retune }]]), sampleRate))
+      }, { placed, traits: traits.get('b'), retune: retuneOf('tune', edits, hum), pcm: Array.from(toInt16(sour)), sampleRate: RATE }))
+      const l = listen(mix, RATE)
+      // Each note against the strum's own tuning.
+      const off = l.heard.map((n) => n.cents + l.tuning - under).map((c) => c - 100 * Math.round(c / 100))
+      spread[edits.grip ?? (edits.inTune ? 'gentle' : 'none')] = Math.sqrt(off.reduce((s, v) => s + v * v, 0) / off.length)
+      if (edits.inTune) writeFileSync(resolve(out, `a sour hum tuned ${edits.grip ?? 'gently'} mixed by the app.wav`), encodeWav(toInt16(mix), RATE))
+    }
+    const ok = spread.gentle < 10 && spread.hard < 10 && spread.none > 1.5 * spread.gentle
+    failed ||= !ok
+    console.log(`${ok ? 'ok  ' : 'FAIL'} a sour hum mixed by the app: notes ${spread.none.toFixed(1)} cents (RMS) from the strum's tuning, ${spread.gentle.toFixed(1)} pulled gently, ${spread.hard.toFixed(1)} held hard`)
   }
 
   const stem = new URL('separated/htdemucs/stars_in_the_sky/vocals.wav', SAM)

@@ -32,6 +32,7 @@ npm run measure:voice  # agreement with sam's analysis of a real vocal stem
 npm run measure:strum  # key, tempo and chords of synthetic strums, and of a real guitar stem from sam
 npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
 npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
+npm run measure:tune   # pulls a synthetic hum and a real singer into tune and reads them back; WAVs in .tune/
 npm run measure:along  # records along in Edge, with a microphone that hears what is played; says how far off takes land
 ```
 
@@ -47,7 +48,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/` | Pure TypeScript: no DOM, no Svelte, no Web Audio. Everything here is unit-tested |
 | `src/core/model.ts` | Song, Scrap, Version, Recording |
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
-| `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
+| `src/core/dsp/` | Pitch track, note segmentation, pulling a voice into tune, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, chord shapes and the capo, tab fingering, notation (alphaTex) |
 | `src/core/music/chart.ts` | The chords of a strum: its beat, then a chord for each, under the key that makes most sense of them |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
@@ -94,6 +95,13 @@ that plays.
 **Times in `Traits` are as heard, not as recorded.** `edits.grid` pulls a take to a steady beat, and `traitsOf` gives its start, end
 and beats after that, with the `warp` that took them there. `momentAt` goes back to the recording and `heardAt` forward. The
 page and how the take is read (`write`) know nothing of it: `beats` there are always as recorded, and chords are saved on those.
+
+**Pulling into tune is done before everything else** (`edits.inTune`, `retune.ts`). It changes the samples and not when anything
+happens, so shifts, warps and the cursor know nothing of it. Get a take's sound from `soundOf` or `soundOfVersion` in `listener.ts`,
+never straight from `loadRecording`, or it will be heard out of tune in that one place. Only for a tune, as it needs one note at a time.
+
+**The page says which notes to pull to, and the recording when they were sung** (`retuneOf`). The page has them where the rhythm puts
+them, which on a real voice is far enough off to pull the start of one note to the one before.
 
 **A scrap that follows another's beat is moved differently each time round,** so each time is rendered by itself, a few at once.
 The one the others are fitted to is never moved.
@@ -275,6 +283,12 @@ estimate once and silently emptied about half of all takes.
 * Following a beat (2026-12-16): the four hums under "Fitting" come within 12 to 16 ms (RMS) of the strum's beats, and 6 cents of
   its tuning. Without following they are 56 to 110 ms off. A synthetic riff going round under a hum that speeds up, mixed by the
   app, has its strokes 5 ms (median) from the hum's beats, against 60. Nobody has listened to one.
+
+* Pulling into tune (2026-12-17): a synthetic hum with notes up to 24 cents out goes from a median of 20 cents off its notes to 15
+  gently and 3 hard, where what is left of the 15 is its vibrato. Through the app's own worker and mixer, in Edge, its notes go from
+  19 to 6 cents (RMS) from a strum's tuning. 20 s of one real singer, put up to 35 cents out by the same code first, as the recording
+  was in tune already, goes from 15 to 4 gently and 1 hard. No octave errors. The pitch is lost in about 5% of the voice, nearly all of
+  it the last 10 to 30 ms of a phrase. Nobody has listened to one.
 
 * Going round (2026-12-16): a synthetic two-bar strum goes round twice under a synthetic hum that speeds up, and starts
   9 ms from the hum's notes each time. One tune, one strum, and nobody has listened.

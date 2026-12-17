@@ -69,6 +69,8 @@ Then open http://localhost:5173 in Chrome or Edge.
 * For a strum, choose *Strumming* when you file it, and start on the first beat of a bar. The chart is a guess: tap a chord to
   change it, with the likeliest others first in the list. *Play both* plays the written chords over your recording, to check
   them. If the wrong key is shown under *Edit*, put that right first, as the chords are judged by it.
+* *Pull into tune*, under *Edit*, moves a voice towards the notes on the page, as far as you like. *Gently* leaves slides and
+  vibrato alone, and *Hard* sounds like a machine. If it sings a wrong note, correct that note in the music.
 * *Pull to the beat*, under *Edit*, moves each note or stroke of a recording towards a steady beat, as far as you like. Your
   recording itself stays as it is, and 0% plays it just as you made it.
 * Under the music is a box for each chord, showing where the fingers go. Tap one to hear it. *Capo*, under *Edit*, shows what

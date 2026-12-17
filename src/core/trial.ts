@@ -98,6 +98,8 @@ export interface Traits {
   key: Key | null
   /** Cents from A = 440. */
   tuning: number
+  /** Pulled into tune with itself, and so worth tuning to what it was sung over. */
+  tuned: boolean
   /** Beats per minute, before its own speed. Null when there is no beat to speak of. */
   tempo: number | null
   beats: BeatMark[]
@@ -105,16 +107,16 @@ export interface Traits {
   own: Shift
 }
 
-export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }: Listening): Traits {
+export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }: Omit<Listening, 'pitch'>): Traits {
   const beatsPerBar = edits.beatsPerBar ?? 4
   const own = shiftOf(edits)
-  const written = kind === 'tune' && heard.length ? write({ heard, tuning, rough }, edits) : null
+  const written = kind === 'tune' && heard.length ? write({ heard, tuning }, edits) : null
   if (written?.notes.length) {
     const { beats, warp } = pull(written.beats, written.tempo, edits.grid)
     const done = heard[heard.length - 1].end
     return {
       warp, from: heardAt(warp, heard[0].start), to: heardAt(warp, Math.max(done, rough.to)), done: heardAt(warp, done),
-      key: transposeKey(edits.key ?? written.keys[0].key, own.semitones), tuning,
+      key: transposeKey(edits.key ?? written.keys[0].key, own.semitones), tuning, tuned: !!edits.inTune,
       tempo: heard.length > 1 ? written.tempo : null, beats, beatsPerBar, own,
     }
   }
@@ -129,7 +131,7 @@ export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }
     // A last strum lasts half a beat at least. If it is on the one, the bar it starts is part of the scrap.
     done: heardAt(warp, rhythm ? Math.min(to, attacks[attacks.length - 1] + 30 / rhythm.tempo) : to),
     key: pitched ? transposeKey(edits.key ?? (strum?.keys ?? rankChroma(chroma))[0].key, own.semitones) : null,
-    tuning: rough.tuning, tempo: rhythm?.tempo ?? null, beats, beatsPerBar, own,
+    tuning: rough.tuning, tuned: false, tempo: rhythm?.tempo ?? null, beats, beatsPerBar, own,
   }
 }
 
@@ -307,6 +309,12 @@ function settle(piece: Piece, t: Traits, lead: Settled | null, beside: Settled |
     const moved = beside.shift.semitones - piece.along!.shift.semitones
     semitones = Math.round(moved)
     retune = Math.abs(moved - semitones) < 1e-6 ? 0 : moved - semitones
+    if (t.tuned) {
+      // The shortest way, as here nothing depends on which note either of them calls by which name.
+      const apart = (beside.tuning - t.tuning) / 100 - retune
+      const way = apart - Math.round(apart)
+      if (Math.abs(way) >= 0.05) retune += way
+    }
   } else if (lead?.key && t.key && piece.fit.key) {
     semitones = nearestShift(t.key, lead.key)
     // Two people, or one on two days, are rarely in tune with each other.

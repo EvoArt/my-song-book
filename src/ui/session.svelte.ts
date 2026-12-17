@@ -2,6 +2,7 @@
 
 import { beforeTheOne, clickBacking, clickPulse, countIn, joinIn, pulseUnder, roundsToJam, soundIn, trialBacking, type Backing } from '../core/along'
 import { activeVersion, newId, type Id, type Pulse, type Scrap, type Version } from '../core/model'
+import { retuneOf } from '../core/transcribe'
 import { layOut, newPiece, traitsOf, type Piece, type Traits, type Trial } from '../core/trial'
 import { knownLag } from '../platform/lag'
 import { listenTo } from '../platform/listener'
@@ -74,7 +75,8 @@ export async function overTrial(trial: Trial, { jam, onto }: { jam: boolean; ont
     const { recordingId, edits } = takeOf(p, scrap)
     const info = book.recordings[recordingId]
     if (!info) continue
-    sources.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits: traitsOf(scrap.kind, edits, await listenTo(recordingId)) })
+    const listening = await listenTo(recordingId)
+    sources.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits: traitsOf(scrap.kind, edits, listening), retune: retuneOf(scrap.kind, edits, listening) })
   }
   const traits: Map<Id, Traits> = new Map([...sources].map(([id, s]) => [id, s.traits]))
   let placed = layOut(trial, traits)

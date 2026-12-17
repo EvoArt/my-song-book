@@ -1,14 +1,13 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
 import type { Arrangement, Item } from '../core/arrangement'
-import { toFloat } from '../core/dsp/wav'
 import { activeVersion, bornAt, KIND_NAMES, looseScrap, shiftOf, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { same } from '../core/same'
 import {
-  allRecordings, deleteScrap, loadArrangements, loadRecording, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
+  allRecordings, deleteScrap, loadArrangements, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
-import { warpOf } from '../platform/listener'
+import { soundOfVersion } from '../platform/listener'
 import { play, stop } from '../platform/player'
 import { attend } from './recall.svelte'
 
@@ -204,14 +203,16 @@ export const hearScrap = (scrap: Scrap) =>
     heard.id = ''
     if (again) return
     const version = activeVersion(scrap)
-    const r = await loadRecording(version.recordingId)
-    if (!r) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
+    if (!book.recordings[version.recordingId]) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
     attend(scrap.id)
-    const warp = await warpOf(scrap.kind, version)
+    const sound = await soundOfVersion(scrap.kind, version).catch((e) => {
+      if (heard.id === scrap.id) heard.id = ''
+      throw e
+    })
     // Stopped, or another one started, while this one was being listened to.
     if (heard.id !== scrap.id) return
-    await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate, shift: shiftOf(version.edits), warp, voice: scrap.kind === 'tune' }], () => {
+    await play([{ ...sound, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' }], () => {
       if (heard.id === scrap.id) heard.id = ''
     })
   })

@@ -8,6 +8,7 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.13.0: autotune (M3). The user asked for it on 2026-12-17, ahead of the rest of the list, and for the release.
 * 0.12.0: recording along, the last of M2. The user asked for the release.
 * 0.11.0: a strum becomes a chord chart, the largest thing that was left of M2. Made on the branch `strum-charts`, from 0.10.0,
   and released from `main`. The user asked for the release.
@@ -300,6 +301,34 @@ Known and left alone:
 How it was checked: `npm test`, `npm run measure:along`, `npm run measure:trial`, and `npm run e2e`, screenshots looked at. Sync was not
 changed, and the long random test of it was not run. Not tried: any real sound card, headphones, Android, or a person.
 
+## What 0.13.0 came to: autotune
+
+* `Edits.inTune`, 0 to 1, is how far a voice is pulled to its notes, and `Edits.grip` how closely it is held: gently when absent,
+  `quick` or `hard`. Under Edit it is "Pull into tune", in steps of 25%, for tunes only. Sync and song files carry both as part of
+  the version. Versions before this keep them and ignore them.
+* `retune.ts` is TD-PSOLA, written here. The stretch library moves pitch in steps too coarse to follow a voice. The
+  method is old and short, so it was written rather than copied, which also leaves no licence to think about.
+* It pulls to the notes on the page, not to a scale. A corrected note is sung as corrected. The singer's own tuning is kept, as
+  the chords and the written tune already play at it.
+* The worker does it. The last three results are kept in memory (`soundOf`). It takes about 1 to 1.5% of the length of the take on the
+  laptop. Not known for a phone.
+* A take recorded over another is moved to the other's tuning as well, once it is pulled into tune and fitted by key. Before that it is
+  left as it was sung, as 0.12.0 did.
+* `Listening` now has the pitch track. `LISTENING_VERSION` is 4, so every recording is listened to once more, when it is next needed.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* It is off until asked for, and gentle first.
+* There is no choice of scale. A note sung nearer to the wrong semitone goes to the wrong one until it is corrected in the music.
+
+Known and left alone:
+
+* Correcting a note while the take plays is heard the next time it is played, not at once.
+* A breathy or noisy voice has been tried only as one real singer, on one stretch.
+
+How it was checked: `npm test`, `npm run measure:tune`, `npm run measure:trial`, and `npm run e2e`, screenshots looked at. Sync was not
+changed, and the long random test of it was not run. Not tried: Android, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
@@ -310,8 +339,8 @@ Without the user, in this order unless there is a reason for another:
 3. Two versions of a take side by side (M3).
 4. The mixer and exports (M4): WAV and MIDI first, as they can be checked by reading them back.
 
-With the user, once they have time: autotune (M3) needs a listener more than anything else here. So does any change to how hard a
-recording is pulled to the beat, or to the odds in `harmony.ts`.
+With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, or to the odds in
+`harmony.ts`.
 
 ## Known and left alone
 
@@ -338,9 +367,10 @@ Notes and chords:
 0. Recording along, first: measure the delay on the phone and on the laptop, a few times over, and see if it is the same each time.
    Then record something over a strum and hear whether it lies where it was played. And whether Android lets the app play and
    record at once, without turning down what plays or sending it to the earpiece.
-1. How a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
+1. How a voice pulled into tune sounds, gently and hard. The files from `npm run measure:tune` are a quick way to hear it on a real
+   singer. Then how a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.12.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.13.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the chords written for a real strum are the ones played.
 4. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 5. Whether sync works on the real phone with Syncthing.

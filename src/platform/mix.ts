@@ -5,11 +5,11 @@
  * them start on the sample they should, and trying a different start costs nothing, since the shifted audio is kept.
  */
 
-import { toFloat } from '../core/dsp/wav'
+import type { Retune } from '../core/dsp/retune'
 import type { Id, Shift } from '../core/model'
 import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
 import { mixDown, trim, type Placed, type Traits } from '../core/trial'
-import { loadRecording } from './db'
+import { soundOf } from './listener'
 import { atRate, isShifted, render } from './player'
 
 /** How loud each recording is made before its own volume, so that a shy hum is not lost under a strum. */
@@ -48,23 +48,25 @@ export interface Source {
   peak: number
   voice: boolean
   traits: Traits
+  /** How it is pulled into tune, if it is. */
+  retune: Retune | null
 }
 
 /** `sources` goes by piece. */
 export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number): Promise<Float32Array<ArrayBuffer>> {
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
-    const { recordingId, peak, voice, traits } = sources.get(p.piece.id)!
+    const { recordingId, peak, voice, traits, retune } = sources.get(p.piece.id)!
     const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
     const [first, last] = [momentAt(traits.warp, traits.from), momentAt(traits.warp, traits.to)]
     // Following a beat that is not steady, it is moved differently each time round. If not, one is made and used again.
     return Promise.all(p.passes.map(async (zero, i) => {
       const warp = p.warps[i].map(({ from, to }) => ({ from: round(from), to: round(to) }))
-      const key = JSON.stringify([recordingId, p.shift, voice, first, last, sampleRate, warp])
+      const key = JSON.stringify([recordingId, p.shift, voice, first, last, sampleRate, warp, retune])
       const job = kept.get(key) ?? ready.get(key) ?? inTurn(async () => {
         // Once `ready` is up to date. If the trial has changed again by the time its turn comes, nobody is waiting for it.
         await null
-        return ready.has(key) ? prepare(recordingId, first, last, { shift: p.shift, warp, voice }, sampleRate) : { samples: new Float32Array(0), from: 0 }
+        return ready.has(key) ? prepare(recordingId, first, last, { shift: p.shift, warp, voice, retune }, sampleRate) : { samples: new Float32Array(0), from: 0 }
       })
       kept.set(key, job)
       const { samples, from } = await job
@@ -80,10 +82,9 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
 /** To a tenth of a millisecond, so that two that are the same but for the arithmetic are one. */
 const round = (seconds: number) => Math.round(seconds * 1e4) / 1e4
 
-async function prepare(id: Id, first: number, last: number, how: { shift: Shift; warp: Warp; voice: boolean }, sampleRate: number): Promise<Part> {
-  const r = await loadRecording(id)
-  if (!r) throw new Error('A recording is not on this device. If it was made on another one, it may still be on its way.')
-  const { samples, from } = trim(toFloat(r.pcm), r.sampleRate, first, last)
+async function prepare(id: Id, first: number, last: number, { retune, ...how }: { shift: Shift; warp: Warp; voice: boolean; retune: Retune | null }, sampleRate: number): Promise<Part> {
+  const r = await soundOf(id, retune)
+  const { samples, from } = trim(r.samples, r.sampleRate, first, last)
   const layer = { ...how, samples, sampleRate: r.sampleRate, warp: cutWarp(how.warp, from) }
   return { samples: await atRate(isShifted(layer) ? await render(layer) : samples, r.sampleRate, sampleRate), from }
 }

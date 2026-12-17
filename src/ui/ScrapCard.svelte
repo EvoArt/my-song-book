@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { renderLine } from '../core/dsp/synth'
-  import { toFloat } from '../core/dsp/wav'
   import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { likely, readStrum } from '../core/music/chart'
   import { accompany, chartLines, chordName, endOf, type Chord } from '../core/music/chords'
@@ -14,8 +13,7 @@
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
   import { sheetFor, write, type Listening, type Sheet as Page } from '../core/transcribe'
   import { traitsOf } from '../core/trial'
-  import { loadRecording } from '../platform/db'
-  import { listenTo, warpOf } from '../platform/listener'
+  import { listenTo, soundOfVersion } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import ChordStrip from './ChordStrip.svelte'
@@ -102,6 +100,10 @@
   /** How far the recording is pulled to a steady beat, and where each beat is heard then. */
   const grid = $derived(version.edits.grid ?? 0)
   const beats = $derived(reading ? pull(reading.beats, reading.tempo, grid).beats : [])
+  /** How far a voice is pulled into tune, and how closely it is held there. */
+  const inTune = $derived(version.edits.inTune ?? 0)
+  const GRIPS = { gentle: 'Gently', quick: 'Quickly', hard: 'Hard' } as const
+  const HELD = { gentle: 'Slides and vibrato are left as you sang them', quick: 'Slow drifts go, and some of the vibrato', hard: 'Every wobble is ironed out, like a machine' }
   const beatless = $derived(!!grid && !!listening && traitsOf(scrap.kind, version.edits, listening).tempo === null)
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
   const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
@@ -185,6 +187,7 @@
     if (next !== speed) void shift({ speed: next === 1 ? undefined : next })
   }
 
+  const tuneBy = (by: number) => shift({ inTune: Math.min(1, Math.max(0, inTune + by)) || undefined })
   const pullBy = (by: number) => shift({ grid: Math.min(1, Math.max(0, grid + by)) || undefined })
 
   const tune = $derived<Tune | null>(written && { notes: written.notes, beats: written.beats, tempo: written.tempo })
@@ -267,6 +270,8 @@
   }
 
   let starts = 0
+  /** Getting a recording ready to play, which takes a moment when a long one is pulled into tune. */
+  let preparing = $state(false)
   /** Which start `playing` is about. An earlier one may only now be ending, stopped by the one that took its place. */
   let sounding = 0
   /**
@@ -281,12 +286,13 @@
       const mine = ++starts
       const layers: Layer[] = []
       let place: (seconds: number) => number | null = () => null
-      const warp = what === 'tune' ? [] : await warpOf(scrap.kind, version)
+      let warp: Warp = []
 
       if (what !== 'tune') {
-        const r = await loadRecording(recordingId)
-        if (!r) throw new Error('This recording is not on this device. If it was made on another one, it may still be on its way.')
-        layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), warp, voice: scrap.kind === 'tune' })
+        preparing = true
+        const sound = await soundOfVersion(scrap.kind, version).finally(() => mine === starts && (preparing = false))
+        warp = sound.warp
+        layers.push({ ...sound, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' })
         if (written?.notes.length || strum) place = (s) => tickAt(beats, tempo, s * speed)
       }
       if (what === 'both' && written) {
@@ -478,6 +484,24 @@
         <output aria-label="Pulled to the beat">{Math.round(grid * 100)}%</output>
         <button aria-label="Pull it more" onclick={() => pullBy(0.25)} disabled={grid >= 1}>+</button>
       </div>
+      {#if written?.notes.length}
+        <div>
+          <span>Pull into tune</span>
+          <button aria-label="Tune it less" onclick={() => tuneBy(-0.25)} disabled={!inTune}>−</button>
+          <output aria-label="Pulled into tune">{Math.round(inTune * 100)}%</output>
+          <button aria-label="Tune it more" onclick={() => tuneBy(0.25)} disabled={inTune >= 1}>+</button>
+          {#if inTune && preparing}<span class="small muted">Tuning…</span>{/if}
+        </div>
+        {#if inTune}
+          <div>
+            <span>Held</span>
+            {#each Object.entries(GRIPS) as [g, name] (g)}
+              <button aria-pressed={(version.edits.grip ?? 'gentle') === g} onclick={() => shift({ grip: g === 'gentle' ? undefined : (g as 'quick' | 'hard') })}>{name}</button>
+            {/each}
+          </div>
+          <p class="small muted">Your voice is moved {inTune < 1 ? `${Math.round(inTune * 100)}% of the way ` : ''}to the notes on the page. {HELD[version.edits.grip ?? 'gentle']}. If it goes to a wrong note, put that right in the music.</p>
+        {/if}
+      {/if}
       {#if beatless}
         <p class="small warn">No beat was found in this take, so there is nothing to pull it to.</p>
       {:else if grid}

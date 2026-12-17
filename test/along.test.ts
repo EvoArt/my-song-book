@@ -51,7 +51,7 @@ describe('reading a take that was played to a beat', () => {
 
   test('notes faster than sixteenths stay in order', () => {
     const heard = [0, 0.03, 0.06, 0.09, 0.6].map((start) => ({ start, end: start + 0.02, pitch: 60, cents: 0, level: 1 }))
-    const { notes } = write({ heard, tuning: 0, rough: null! }, { pulse: clickPulse(100, 4, 0) })
+    const { notes } = write({ heard, tuning: 0 }, { pulse: clickPulse(100, 4, 0) })
     expect(notes.every((n, i) => !i || n.tick > notes[i - 1].tick)).toBe(true)
   })
 
@@ -74,7 +74,7 @@ describe('reading a take that was played to a beat', () => {
 
 const C = { tonic: 0, mode: 'major' } as const
 const four = (tempo: number, more: Partial<Traits> = {}): Traits => ({
-  warp: [], from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
+  warp: [], from: 1, to: 1 + (16 * 60) / tempo, done: 1 + (15.9 * 60) / tempo, key: C, tuning: 0, tuned: false, tempo, beats: [{ time: 1, tick: 0 }], beatsPerBar: 4, own: { semitones: 0, rate: 1 }, ...more,
 })
 const trial = (...pieces: Piece[]) => ({ pieces, leadId: null as string | null })
 const D = { tonic: 2, mode: 'major' } as const
@@ -108,6 +108,16 @@ describe('putting a take where it was played', () => {
     const [x, y] = layOut(fitted, traits)
     expect(x.shift.semitones).toBeCloseTo(6.2)
     expect(y.shift.semitones).toBeCloseTo(4.2)
+  })
+
+  test('pulled into tune with itself, it is tuned to the other as well, by the shortest way', () => {
+    const before = trial(newPiece('a', 'a'))
+    for (const [under, over, moved] of [[10, -15, 0.25], [-45, 45, 0.1], [0, 3, 0]]) {
+      const traits = new Map([['a', four(100, { tuning: under })], ['b', { ...take, tuning: over, tuned: true }]])
+      const after = joinIn(before, layOut(before, traits), newPiece('b', 'b'), 1, sound)
+      expect(layOut(after, traits)[1].shift.semitones).toBeCloseTo(moved)
+      expect(layOut(after, new Map(traits).set('b', take))[1].shift.semitones, 'not unless it is').toBe(0)
+    }
   })
 
   test('without the one it was played over it starts with whatever it is on top of', () => {
@@ -150,7 +160,7 @@ describe('putting a take where it was played', () => {
     const pulse = pulseUnder(placed, traits, zero, sound)!
     expect(pulse.tempo).toBeCloseTo(100)
     // Its first note is on the two of the first bar of a round.
-    const { notes } = write({ heard: [{ start: 2.5, end: 3, pitch: 60, cents: 0, level: 1 }], tuning: 0, rough: null! }, { pulse })
+    const { notes } = write({ heard: [{ start: 2.5, end: 3, pitch: 60, cents: 0, level: 1 }], tuning: 0 }, { pulse })
     expect(notes[0].tick).toBe(PPQ)
   })
 

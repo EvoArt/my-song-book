@@ -152,7 +152,7 @@ agree about anything. These three come before what is left of M2, and in this or
       the list of warp markers (0.10.0, not yet heard by a person)
 - [x] The same for a trial: a scrap fitted to another keeps to its beat all the way, even if both drift (0.10.0, not yet
       heard by a person)
-- [ ] Autotune: pull sung notes to the written ones, with strength and speed, keeping the voice's character
+- [x] Autotune: pull sung notes to the written ones, with strength and speed, keeping the voice's character
 - [ ] Two versions of one take side by side with different settings
 
 ### M4: beats and the mix

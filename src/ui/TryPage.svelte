@@ -5,7 +5,7 @@
   import { activeVersion, type Id, type Scrap, type Version } from '../core/model'
   import { keyName } from '../core/music/key'
   import { anyOther } from '../core/recall'
-  import type { Listening } from '../core/transcribe'
+  import { retuneOf, type Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed, type Traits } from '../core/trial'
   import { listenTo } from '../platform/listener'
   import { mixTrial, type Source } from '../platform/mix'
@@ -51,7 +51,7 @@
       if (typeof listening !== 'object' || !info) continue
       const traits = known.get(id) ?? traitsOf(scrap.kind, edits, listening)
       known.set(id, traits)
-      out.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits })
+      out.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits, retune: retuneOf(scrap.kind, edits, listening) })
     }
     return out
   })
@@ -120,7 +120,7 @@
 
   // Anything changed while it plays is heard at once, from the same place in the music. What a piece is called, or that
   // it now says which take it plays, is nothing to hear.
-  const sounds = (all: Placed[]) => JSON.stringify(all.map((p) => [sources.get(p.piece.id)?.recordingId, p]), (k, v) => (k === 'role' || k === 'versionId' ? undefined : v))
+  const sounds = (all: Placed[]) => JSON.stringify(all.map((p) => [sources.get(p.piece.id)?.recordingId, sources.get(p.piece.id)?.retune, p]), (k, v) => (k === 'role' || k === 'versionId' ? undefined : v))
   let last = '[]'
   $effect(() => {
     const next = placed
