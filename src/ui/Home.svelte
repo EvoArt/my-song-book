@@ -9,7 +9,7 @@
   import SyncBar from './SyncBar.svelte'
   import TapeDeck from './TapeDeck.svelte'
 
-  let { onrecord }: { onrecord: () => void } = $props()
+  let { onrecord, onalong }: { onrecord: () => void; onalong: () => void } = $props()
   let picker: HTMLInputElement
   let text = $state('')
   let selected = $state('')
@@ -74,6 +74,7 @@
           <button class="deck-play" disabled={!tape} aria-label={heard.id ? 'Stop tape' : 'Play tape'} onclick={() => tape && toggle(tape)}>
             {#if heard.id}<span class="square" aria-hidden="true"></span>Stop{:else}<span class="triangle" aria-hidden="true"></span>Play{/if}
           </button>
+          <button class="deck-along" onclick={onalong} title="Record to a click, or over an idea">Play along</button>
           <p class="hint">Hum it, strum it or tap it</p>
         </TapeDeck>
       </section>
@@ -189,7 +190,7 @@
   .column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 25px; }
   section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
   h2 { font-size: clamp(1.35rem, 2.4vw, 1.75rem); letter-spacing: -0.035em; }
-  .record-key, .deck-play { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 86px; min-height: 44px; }
+  .record-key, .deck-play, .deck-along { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 86px; min-height: 44px; }
   .dot { width: 9px; height: 9px; background: #ffbf9e; border-radius: 50%; }
   .hint { color: #dbccb3; margin-left: auto; font-size: 0.82rem; }
   .search { position: relative; }

@@ -3,6 +3,8 @@
   import type { Id } from '../core/model'
   import { keepStorage } from '../platform/db'
   import { stop } from '../platform/player'
+  import Along from './Along.svelte'
+  import type { Made, Session } from './session.svelte'
   import FileTake from './FileTake.svelte'
   import Home from './Home.svelte'
   import Record from './Record.svelte'
@@ -15,8 +17,10 @@
   let hash = $state(location.hash)
   /** Where the microphone was opened from, while it is open: the likely place for the take. */
   type From = { songId: Id | null; scrapId: Id | null }
-  let recording = $state<From | null>(null)
-  let filing = $state<(From & { recordingId: Id }) | null>(null)
+  let recording = $state.raw<(From & { session: Session | null }) | null>(null)
+  let filing = $state.raw<(From & { recordingId: Id; over: Id | null; join?: Made['join'] }) | null>(null)
+  /** Choosing what to play along with, and what is offered first. */
+  let choosing = $state.raw<(From & { first: string }) | null>(null)
 
   const song = $derived(book.songs.find((s) => hash === `#/song/${s.id}`))
   const scrap = $derived(book.scraps.find((s) => hash === `#/scrap/${s.id}`))
@@ -31,19 +35,26 @@
     return () => stopSync()
   })
 
-  function record(from: From) {
+  function record({ songId, scrapId }: From, session: Session | null = null) {
     stop()
     holdSync(true)
-    recording = from
+    choosing = null
+    recording = { songId, scrapId, session }
   }
 
-  async function recorded(recordingId: Id | null) {
-    const from = recording ?? { songId: null, scrapId: null }
+  /** `first` is a scrap's id, 'bench' for what is being tried together, or 'click'. */
+  function along(from: From, first = 'click') {
+    stop()
+    choosing = { ...from, first }
+  }
+
+  async function recorded(recordingId: Id | null, join?: Made['join']) {
+    const { songId, scrapId, session } = recording ?? { songId: null, scrapId: null, session: null }
     recording = null
     await attempt(refresh)
     if (recordingId) changed()
     holdSync(false)
-    if (recordingId) filing = { ...from, recordingId }
+    if (recordingId) filing = { songId, scrapId, recordingId, over: session?.over?.id ?? null, join }
   }
 </script>
 
@@ -60,19 +71,21 @@
   <p class="muted loading">Opening…</p>
 {:else if song}
   {#key song.id}
-    <SongPage {song} onrecord={() => record({ songId: song.id, scrapId: null })} />
+    <SongPage {song} onrecord={() => record({ songId: song.id, scrapId: null })} onalong={() => along({ songId: song.id, scrapId: null })} />
   {/key}
 {:else if scrap}
   {#key scrap.id}
-    <ScrapPage {scrap} onrecord={() => record({ songId: scrap.songId, scrapId: scrap.loose ? null : scrap.id })} />
+    {@const from = { songId: scrap.songId, scrapId: scrap.loose ? null : scrap.id }}
+    <ScrapPage {scrap} onrecord={() => record(from)} onalong={() => along({ songId: scrap.songId, scrapId: null }, scrap.id)} />
   {/key}
 {:else if hash === '#/try'}
-  <TryPage />
+  <TryPage onalong={() => along({ songId: null, scrapId: null }, 'bench')} />
 {:else}
-  <Home onrecord={() => record({ songId: null, scrapId: null })} />
+  <Home onrecord={() => record({ songId: null, scrapId: null })} onalong={() => along({ songId: null, scrapId: null })} />
 {/if}
 
-{#if recording}<Record ondone={recorded} />{/if}
+{#if choosing}<Along first={choosing.first} onstart={(session) => record(choosing!, session)} onclose={() => (choosing = null)} />{/if}
+{#if recording}<Record session={recording.session} ondone={recorded} />{/if}
 {#if filing}<FileTake {...filing} onclose={() => (filing = null)} />{/if}
 
 <style>

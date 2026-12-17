@@ -5,9 +5,11 @@
   import { saveRecording } from '../platform/db'
   import { isApp } from '../platform/native'
   import { describeFault, Recorder } from '../platform/recorder'
+  import type { Made, Session } from './session.svelte'
   import { clock } from './store.svelte'
 
-  let { ondone }: { ondone: (recordingId: Id | null) => void } = $props()
+  /** `session` is what to play meanwhile, if anything. */
+  let { session = null, ondone }: { session?: Session | null; ondone: (recordingId: Id | null, join?: Made['join']) => void } = $props()
 
   const BARS = 48
   let levels = $state<number[]>(new Array(BARS).fill(0))
@@ -16,6 +18,18 @@
   let phase = $state<'opening' | 'recording' | 'saving' | 'stopped'>('opening')
   let recorder: Recorder | null = null
   let closed = false
+  /** How far what is in the headphones has got, and which click of the count that is, if it has not got to the music. */
+  let played = $state(0)
+  // It does not change while this is open.
+  // svelte-ignore state_referenced_locally
+  const backing = session?.backing
+  const count = $derived.by(() => {
+    if (!backing || played >= backing.one) return null
+    const now = backing.clicks.findLastIndex((c) => c.at <= played)
+    const first = backing.clicks.findLastIndex((c, i) => c.accent && i <= now)
+    return now < 0 ? 0 : now - Math.max(0, first) + 1
+  })
+  const over = $derived(!!backing && !backing.loop && played > backing.samples.length / backing.sampleRate)
 
   onMount(() => {
     Recorder.start(
@@ -23,8 +37,10 @@
         // Log scale: a hum at arm's length is 30 dB below full scale and should still visibly move.
         levels = [...levels.slice(1), Math.max(0, Math.min(1, 1 + (20 * Math.log10(peak + 1e-5)) / 54))]
         seconds = recorder?.seconds ?? 0
+        played = recorder?.played ?? 0
       },
       () => void finish(),
+      backing,
     ).then(
       (r) => {
         recorder = r
@@ -52,10 +68,11 @@
     }
     try {
       const id = newId()
-      const pcm = toInt16(take.samples)
+      const made: Made = session?.finish(take) ?? { samples: take.samples }
+      const pcm = toInt16(made.samples)
       // Before anything else happens to it. See CLAUDE.md, "Save first, analyse second".
-      await saveRecording({ id, createdAt: Date.now(), sampleRate: take.sampleRate, length: pcm.length, peak: take.peak, pcm })
-      ondone(id)
+      await saveRecording({ id, createdAt: Date.now(), sampleRate: take.sampleRate, length: pcm.length, peak: take.peak, pcm, ...(made.pulse && { pulse: made.pulse }) })
+      ondone(id, made.join)
     } catch (e) {
       problem = `The recording could not be saved: ${(e as Error).message}`
       phase = 'stopped'
@@ -76,14 +93,18 @@
       <div class="display">
         <div class="readout">
           <span class="label-type"><i class:live={phase === 'recording'}></i>Recording</span>
-          <time datetime={`PT${Math.floor(seconds)}S`}>{clock(seconds)}</time>
+          {#if count !== null && phase === 'recording'}
+            <strong class="count" aria-label="Counting in">{count || '…'}</strong>
+          {:else}
+            <time datetime={`PT${Math.floor(seconds)}S`}>{clock(backing ? Math.max(0, played - backing.one) : seconds)}</time>
+          {/if}
         </div>
         <div class="wave" aria-hidden="true">
           {#each levels as level, i (i)}<i style:height="{4 + level * 96}%"></i>{/each}
         </div>
       </div>
       <button class="stop" onclick={finish} disabled={phase !== 'recording'} aria-label="Stop recording"><span></span>Stop</button>
-      <p class="hint">{phase === 'opening' ? 'Opening the microphone…' : phase === 'saving' ? 'Saving…' : 'Tap to stop'}</p>
+      <p class="hint">{phase === 'opening' ? 'Opening the microphone…' : phase === 'saving' ? 'Saving…' : over ? 'That was the end of it. Tap to stop' : 'Tap to stop'}</p>
     {/if}
   </div>
 </div>
@@ -109,7 +130,8 @@
   .label-type { display: flex; gap: 8px; align-items: center; }
   .label-type i { width: 7px; height: 7px; border-radius: 50%; background: #774437; }
   .label-type i.live { background: #f79072; box-shadow: 0 0 9px #f79072aa; }
-  time { font: 1.6rem/1 var(--mono); }
+  time, .count { font: 1.6rem/1 var(--mono); }
+  .count { color: #f79072; }
   .wave { display: flex; align-items: center; gap: 2px; height: 79px; }
   .wave i { flex: 1; background: repeating-linear-gradient(#b8c979 0 3px, transparent 3px 5px); }
   .stop {

@@ -10,7 +10,7 @@
   import { arrangementsIn, attempt, book, forgetSong, save, scrapsIn, songOf, title } from './store.svelte'
   import { tryThese } from './trial.svelte'
 
-  let { song, onrecord }: { song: Song; onrecord: () => void } = $props()
+  let { song, onrecord, onalong }: { song: Song; onrecord: () => void; onalong: () => void } = $props()
 
   onMount(() => stop)
 
@@ -70,6 +70,7 @@
 
   <footer class="row">
     {#if scraps.length > 1}<button onclick={() => { tryThese(scraps); location.hash = '#/try' }}>Try them together</button>{/if}
+    <button onclick={onalong} title="Record to a click, or over an idea">Play along</button>
     <button onclick={exportSong}>{isApp ? 'Send song' : 'Save as a file'}</button>
     <button class="quiet danger" onclick={remove}>Delete song</button>
   </footer>

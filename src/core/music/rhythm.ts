@@ -7,9 +7,12 @@
  * Double and half tempo describe the same performance equally well on timing alone. What decides between them is
  * how likely notes are to fall on (and to skip) beats, half-beats and sixteenths, plus a mild preference for
  * ordinary tempos. It will sometimes choose wrongly, which is why the tempo hint exists.
+ *
+ * A take that was played to a click, or over another scrap, needs none of that. The beat is known, and all there is to find
+ * is which sixteenth each note was meant for.
  */
 
-import { PPQ, SIXTEENTH, type BeatMark, type HeardNote, type WrittenNote } from '../model'
+import { PPQ, SIXTEENTH, type BeatMark, type Edits, type HeardNote, type Pulse, type WrittenNote } from '../model'
 
 const SLOWEST = 50
 const FASTEST = 200
@@ -34,7 +37,12 @@ export interface RhythmOptions {
   beatsPerBar: number
   tempo?: number
   barShift?: number
+  pulse?: Pulse
 }
+
+/** What a version says about its rhythm. */
+export const rhythmOptions = ({ beatsPerBar = 4, tempo, barShift, pulse }: Edits): RhythmOptions =>
+  ({ beatsPerBar, tempo, barShift, pulse: pulse?.off ? undefined : pulse })
 
 /** Chance that a note starts on this sixteenth of the bar. */
 function onsetChance(slot: number, beatsPerBar: number): number {
@@ -46,6 +54,8 @@ function onsetChance(slot: number, beatsPerBar: number): number {
 export function findRhythm(heard: HeardNote[], options: RhythmOptions): Rhythm {
   const { beatsPerBar } = options
   if (heard.length === 0) return { notes: [], beats: [], tempo: options.tempo ?? USUAL_TEMPO }
+
+  if (options.pulse) return onPulse(heard, options, options.pulse)
 
   const bar = beatsPerBar * 4
   const centre = options.tempo ?? USUAL_TEMPO
@@ -128,9 +138,53 @@ export function findRhythm(heard: HeardNote[], options: RhythmOptions): Rhythm {
   const tempo = last > 0
     ? ((ticks[last] - ticks[0]) / PPQ) * (60 / (heard[last].start - heard[0].start))
     : options.tempo ?? USUAL_TEMPO
+  return written(heard, ticks, tempo)
+}
+
+function written(heard: HeardNote[], ticks: number[], tempo: number): Rhythm {
   const beats = heard.map((n, i) => ({ time: n.start, tick: ticks[i] }))
   const notes = heard.map((n, i) => ({ tick: ticks[i], length: lengthOf(heard, ticks, i, tempo), pitch: n.pitch }))
   return { notes, beats, tempo }
+}
+
+/** How far a whole take may lie before or behind its beat, in seconds. Players drag, and the delay of a device is never exact. */
+const LEAN = 0.06
+const LEAN_STEP = 0.01
+const LEAN_SPREAD = 0.04
+
+/** Each note to the place it was most likely meant for, in order, for whichever lean makes the most sense of them all. */
+function onPulse(heard: HeardNote[], { beatsPerBar, tempo, barShift = 0 }: RhythmOptions, pulse: Pulse): Rhythm {
+  const bar = beatsPerBar * 4
+  const scale = tempo ? 2 ** Math.round(Math.log2(tempo / pulse.tempo)) : 1
+  const slot = 15 / (pulse.tempo * scale)
+  const land = Array.from({ length: bar }, (_, s) => -Math.log(onsetChance(s, beatsPerBar)))
+  const at = heard.map((n) => (tickAt(pulse.beats, pulse.tempo, n.start) * scale) / SIXTEENTH)
+
+  interface Step { place: number; cost: number; before: Step | null }
+  let best: Step | null = null
+  for (let i = -Math.round(LEAN / LEAN_STEP); i <= Math.round(LEAN / LEAN_STEP); i++) {
+    const lean = i * LEAN_STEP
+    let steps: Step[] = [{ place: -Infinity, cost: 0.5 * (lean / LEAN_SPREAD) ** 2, before: null }]
+    for (const x of at) {
+      const meant = x - lean / slot
+      const near = Math.round(meant)
+      // The last is for notes that come faster than sixteenths, so that there is always somewhere to go.
+      const places = new Set([near - 1, near, near + 1, Math.min(...steps.map((s) => s.place)) + 1].filter(Number.isFinite))
+      steps = [...places].flatMap((place) => {
+        const open = steps.filter((s) => s.place < place)
+        if (!open.length) return []
+        const before = open.reduce((a, b) => (b.cost < a.cost ? b : a))
+        return [{ place, cost: before.cost + 0.5 * (((meant - place) * slot) / LOOSE_SECONDS) ** 2 + land[((place % bar) + bar) % bar], before }]
+      })
+    }
+    const last = steps.reduce((a, b) => (b.cost < a.cost ? b : a))
+    if (!best || last.cost < best.cost) best = last
+  }
+  const places: number[] = []
+  for (let s = best; s?.before; s = s.before) places.unshift(s.place + barShift * 4)
+  // The page starts with the bar the first note is in, however long the player waited.
+  const first = Math.floor(places[0] / bar) * bar
+  return written(heard, places.map((p) => (p - first) * SIXTEENTH), pulse.tempo * scale)
 }
 
 /** Written length. Small gaps are breath or articulation and are closed; real rests survive. */

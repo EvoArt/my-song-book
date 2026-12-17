@@ -32,6 +32,7 @@ npm run measure:voice  # agreement with sam's analysis of a real vocal stem
 npm run measure:strum  # key, tempo and chords of synthetic strums, and of a real guitar stem from sam
 npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
 npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
+npm run measure:along  # records along in Edge, with a microphone that hears what is played; says how far off takes land
 ```
 
 Run Vitest through these scripts. Called directly from a terminal whose path starts with a lowercase `c:` it
@@ -51,6 +52,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/chart.ts` | The chords of a strum: its beat, then a chord for each, under the key that makes most sense of them |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
+| `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
@@ -116,6 +118,23 @@ steady, so a riff repeated at a fixed length drifts off it.
 
 **A trial is mixed before it plays** (`mix.ts`), with shifted pieces rendered offline and kept. Live stretch nodes would cost
 a phone one each, all the time, and could not be given their starts in advance.
+
+**What plays while recording plays in the recorder's own audio context.** Only then do a take and what was in the headphones go
+by one clock. The capture worklet says at which frame the take began (`began`), and `backingAt` comes from that. `player.ts` has
+another context, so never play a backing through it.
+
+**The delay of a device is kept on the device** (`lag.ts`, `localStorage`), never synced. It is taken off once, when the take is
+made (`oneIn` in `session.svelte.ts`). After that, every time in a take is as the player heard it, and nothing else may correct for it.
+
+**A take played to a beat is read by that beat** (`edits.pulse`), and so is never guessed at. `tempo` can then only halve or double
+it. It is on the recording as well, so that a loose take has it, but only `edits` is used, and only `edits` is synced.
+
+**The count is left out of a take only if nothing was played in it** (`beforeTheOne`), before the take is stored. Any sound between
+the clicks may be an upbeat, and then all of it is kept.
+
+**A piece recorded over another remembers where** (`along` in `trial.ts`): a moment of the other's recording, not of the trial. So
+it goes where the other goes. Fitting its key or speed means moving it as far as the other has been moved since, with no guess at
+what key it is in. Off the other, `along` is kept and does nothing.
 
 **A loose take is shown as a scrap but not stored as one.** `looseScrap` makes one up, marked `loose`, for each
 recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
@@ -267,6 +286,14 @@ estimate once and silently emptied about half of all takes.
 
 * Chord shapes (0.9.0): unit tests check that all 84 chords, with a capo on each fret up to 7, have the right notes and need four
   fingers at most. The list was looked over against the usual charts by Claude, not by a guitarist. Nobody has played from them.
+
+* Recording along (0.12.0, 2026-12-17): in Edge, with a pretend microphone that hears the app exactly 30 or 180 ms late, the delay is
+  measured to within 1 ms, and takes to a click and over a riff lie 0.0 ms from what was playing. That is the app's arithmetic, and
+  no sound card was in it. With the sound sent between audio contexts as a stream instead, it came up to 31 ms earlier or later from
+  one take to the next, in steps of 10. Real devices may do that too. Nobody has tried it on one.
+
+* Reading by a beat (0.12.0): synthetic hums of three tunes, played to a click at 70, 100, 140 and 170 bpm with 18 ms of jitter, get
+  every rhythm right, also when all of it is 40 ms late or 30 early. One hum of each.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same

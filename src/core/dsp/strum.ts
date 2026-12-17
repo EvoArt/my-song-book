@@ -58,7 +58,7 @@ export function roughly(samples: Float32Array, sampleRate: number): Rough {
 }
 
 /** The first and last moments above the noise. A recording has a breath before it and a reach for the button after. */
-function edges(x: Float32Array, sr: number): [number, number] {
+export function edges(x: Float32Array, sr: number): [number, number] {
   const size = Math.round(sr * 0.02)
   const level: number[] = []
   for (let i = 0; i + size <= x.length; i += size) {

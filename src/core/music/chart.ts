@@ -10,7 +10,7 @@ import { CHROMA_HOP, type Ringing, type Rough } from '../dsp/strum'
 import { PPQ, type BeatMark, type Edits, type HeardNote, type Key, type Quality, type WrittenChord } from '../model'
 import { sameChord, TONES, type Chord } from './chords'
 import { pc, rankChroma } from './key'
-import { findRhythm, tickAt, timeAt } from './rhythm'
+import { findRhythm, rhythmOptions, tickAt, timeAt } from './rhythm'
 
 /** A strum on the page, as it was played, before any transposing. */
 export interface StrumReading {
@@ -28,10 +28,13 @@ export interface StrumReading {
 const FEWEST = 3
 
 /** The beat of a strum, found as a tune's is, from when it is struck. Null when there is none. */
-export function strumRhythm({ attacks, to }: Pick<Rough, 'attacks' | 'to'>, { beatsPerBar = 4, tempo, barShift = 0 }: Edits): { beats: BeatMark[]; tempo: number } | null {
+export function strumRhythm({ attacks, to }: Pick<Rough, 'attacks' | 'to'>, edits: Edits): { beats: BeatMark[]; tempo: number } | null {
   if (attacks.length < FEWEST) return null
   const heard: HeardNote[] = attacks.map((start, i) => ({ start, end: attacks[i + 1] ?? to, pitch: 0, cents: 0, level: 1 }))
-  const rhythm = findRhythm(heard, { beatsPerBar, tempo })
+  const options = rhythmOptions(edits)
+  if (options.pulse) return findRhythm(heard, options)
+  const { beatsPerBar, barShift = 0 } = options
+  const rhythm = findRhythm(heard, { ...options, barShift: 0 })
   // Strums leave out beats that tunes do not, which makes the bar line a poor guess. People start strumming on the one.
   const first = rhythm.beats[0].tick - (((barShift % beatsPerBar) + beatsPerBar) % beatsPerBar) * PPQ
   return { tempo: rhythm.tempo, beats: rhythm.beats.map((b) => ({ ...b, tick: b.tick - first })) }

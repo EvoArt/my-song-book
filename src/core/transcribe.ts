@@ -6,7 +6,7 @@ import { roughly, type Rough } from './dsp/strum'
 import type { Edits, HeardNote, Key, Transcription, WrittenChord, WrittenNote } from './model'
 import { placeChords, transposeChords } from './music/harmony'
 import { rankKeys, transposeKey } from './music/key'
-import { findRhythm } from './music/rhythm'
+import { findRhythm, rhythmOptions } from './music/rhythm'
 import { octaveToFit } from './music/tab'
 
 /** The slow half: depends only on the audio, so it is worth keeping between edits. */
@@ -25,7 +25,7 @@ export function listen(samples: Float32Array, sampleRate: number): Listening {
 
 /** The quick half: what the notes mean under the current settings. */
 export function write(listening: Listening, edits: Edits = {}): Transcription {
-  const { notes, beats, tempo } = edits.tune ?? findRhythm(listening.heard, { beatsPerBar: edits.beatsPerBar ?? 4, tempo: edits.tempo, barShift: edits.barShift })
+  const { notes, beats, tempo } = edits.tune ?? findRhythm(listening.heard, rhythmOptions(edits))
   return { notes, beats, tempo, heard: listening.heard, tuning: listening.tuning, keys: rankKeys(notes) }
 }
 

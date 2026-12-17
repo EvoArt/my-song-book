@@ -9,7 +9,7 @@
   import { arrangementTitle, attempt, book, forgetScrap, save, songOf, title } from './store.svelte'
   import { tryWith } from './trial.svelte'
 
-  let { scrap, onrecord }: { scrap: Scrap; onrecord: () => void } = $props()
+  let { scrap, onrecord, onalong }: { scrap: Scrap; onrecord: () => void; onalong: () => void } = $props()
   let tag = $state('')
 
   onMount(() => {
@@ -115,6 +115,7 @@
         </label>
 
         <div class="row">
+          <button onclick={onalong} title="Hear it while you record something to go with it">Record over it</button>
           <button onclick={() => { tryWith(scrap); location.hash = '#/try' }}>Try with others</button>
           <button onclick={copy} title="A new idea with the same recording, to change separately">Copy</button>
           <button class="quiet danger" onclick={remove}>Delete</button>

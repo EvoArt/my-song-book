@@ -5,6 +5,10 @@ Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
+* The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
+  building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
+  built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.12.0: recording along, the last of M2. The user asked for the release.
 * 0.11.0: a strum becomes a chord chart, the largest thing that was left of M2. Made on the branch `strum-charts`, from 0.10.0,
   and released from `main`. The user asked for the release.
 * 0.10.0: recordings can be pulled to the beat, and a fitted scrap follows the other's beat. The first item of M3. Made on the
@@ -16,7 +20,7 @@ Rewrite it when you finish, so it never describes an older state.
 * 0.6.1 includes the cassette deck, live spectrum display, and lyrics and notes on paper scraps. Edit a scrap's
   lyrics in “A few words”. The home page shows lyric previews and song pages show the words with the recording.
 * 0.6.0 added key and speed changes for recordings and trying scraps together (piece B in `plan.md`).
-* Ask before committing, pushing or releasing subsequent work.
+* Ask before committing, pushing or releasing subsequent work, unless the user's request already says to.
 * Nobody has reported humming into it, using the Android app, or syncing with real Syncthing. Ask first. If tunes come out
   badly, that matters more than what follows.
 
@@ -259,15 +263,55 @@ How it was checked: `npm test`, `npm run measure:strum`, `measure:trial` and `me
 records a synthetic strum, and changes, plays, transposes and reloads its chart. Screenshots looked at. Sync was not changed,
 and the long random test of it was not run. Not tried: Android, a real strum into a phone, and any human ear.
 
+## What 0.12.0 came to: recording along
+
+* "Play along" on the first page and on a song, and "Record over it" on a scrap and on the Try page, open `Along.svelte`: what is in
+  the headphones (a click, any idea, or what is on the bench), its settings, and measuring the delay. "Record" is as it was, and
+  records at once.
+* `session.svelte.ts` makes the sound beforehand, count included, as one buffer, and knows what to do with the take. `Recorder`
+  plays it. `along.ts` has all that can be tested without a browser.
+* The count is the bar before the first note of what plays, at its own beat, and longer before an upbeat. Without a beat it is four
+  clicks, 0.6 s apart.
+* "Round and round" is for one scrap by itself, up to three minutes. It is the first choice if its recording is shorter than 20 s.
+  Afterwards the scrap goes round as needed, and rounds before the player came in are left out.
+* A take over something is put on the bench on top of it when it is filed, and also with "Later". Over a single scrap that replaces
+  what was on the bench, and Undo brings it back. If the take runs on into what comes next, it goes with the last ones there, as it
+  would push them back otherwise.
+* `Edits.pulse` and `Piece.along` are new. Sync and song files carry them as part of the version and the arrangement. Versions before
+  this keep them and ignore them.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* A take over a tune is first offered as strumming, and over anything else as a tune.
+* Nothing is moved onto the beat by itself. "Fit them together" does that, and leaves the key alone.
+* The click is at 90 the first time, and then as it was last.
+
+Known and left alone:
+
+* Nothing notices that other headphones are in use, so the delay may be out of date. Without measuring it is what the browser says,
+  with 20 ms for a microphone that says nothing.
+* If a device is not equally late every time, takes land that far off. Nothing can be heard of it with headphones on. Where the
+  count gets into the microphone it could be measured for each take, and that is not done.
+* Without headphones, what is played is in the take as well, and is read as part of it.
+* If what a take was played over was read at the wrong speed, so is the take. "Read it by that" turns it off.
+* A take not filed yet loses its beat on the way to another device, as only the sound is sent.
+* A take over several scraps one after another, into the second, has no beat given, as each may have its own.
+
+How it was checked: `npm test`, `npm run measure:along`, `npm run measure:trial`, and `npm run e2e`, screenshots looked at. Sync was not
+changed, and the long random test of it was not run. Not tried: any real sound card, headphones, Android, or a person.
+
 ## Next
 
-1. Have the user strum something and look at the chart. If it is bad, a song file of it is worth more than any tuning on sam's
-   song.
-2. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`, with takes pulled to
-   the beat beside the originals. How natural a shifted voice or guitar sounds is still the biggest unknown.
-3. Without the user: recording along to a click or another scrap, which is all that is left of M2, though its latency has to be
-   measured on their own devices; or autotune (M3), which can use `heard` and the written notes, but needs a listener most.
-4. Smaller, and good for playing around: use the chords of a strum under a tune, or show both charts on the Try page.
+Without the user, in this order unless there is a reason for another:
+
+1. Use the chords of a strum under a tune, and show both charts on the Try page. Small, and good for playing around.
+2. M4's first half: hits from a recording into kick, snare and hat, clustered within one take, then a step grid that can be played
+   and changed. Beats are the one kind of scrap that nothing is written out for, and synthetic hits can test the structure.
+3. Two versions of a take side by side (M3).
+4. The mixer and exports (M4): WAV and MIDI first, as they can be checked by reading them back.
+
+With the user, once they have time: autotune (M3) needs a listener more than anything else here. So does any change to how hard a
+recording is pulled to the beat, or to the odds in `harmony.ts`.
 
 ## Known and left alone
 
@@ -291,9 +335,12 @@ Notes and chords:
 
 ## Waiting on the user
 
+0. Recording along, first: measure the delay on the phone and on the laptop, a few times over, and see if it is the same each time.
+   Then record something over a strum and hear whether it lies where it was played. And whether Android lets the app play and
+   record at once, without turning down what plays or sending it to the earpiece.
 1. How a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.11.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.12.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the chords written for a real strum are the ones played.
 4. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 5. Whether sync works on the real phone with Syncthing.

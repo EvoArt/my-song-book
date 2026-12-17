@@ -45,6 +45,21 @@ export interface Piece {
   times: number
   /** Beats added to each time round, or taken off, when the guess at how long one is was wrong. */
   roundBeats: number
+  /** What it was recorded over, for one that was. It counts for as long as it plays on top of that. */
+  along: Along | null
+}
+
+/**
+ * Where a piece was played over another, so that it can be heard just as it was played. If the other is then moved, in key or
+ * speed as well as in time, this one can go with it, and nobody has to guess what fits.
+ */
+export interface Along {
+  /** The other piece. */
+  id: Id
+  /** The moment of the other's recording at which this one's begins, in seconds. It may be before its start, or after its end. */
+  at: number
+  /** How the other was being played at the time. */
+  shift: Shift
 }
 
 export const AS_NEEDED = 0
@@ -57,7 +72,7 @@ export interface Trial {
 
 export const newPiece = (id: Id, scrapId: Id, fitted = false): Piece => ({
   id, scrapId, versionId: null, role: '', over: false, fit: { key: fitted, speed: fitted, start: fitted, beat: fitted },
-  semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1, times: 1, roundBeats: 0,
+  semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1, times: 1, roundBeats: 0, along: null,
 })
 
 const filled = (p: Piece): Piece => {
@@ -144,7 +159,7 @@ export interface Placed {
 const SLOWEST = 0.4
 const FASTEST = 2.5
 /** Between pieces that are not lined up, so that they do not run into each other. */
-const BREATH = 0.25
+export const BREATH = 0.25
 /** For nudging by beats when nothing has a beat. */
 const PLAIN_BEAT = 0.5
 
@@ -193,7 +208,7 @@ export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] 
     const over = Math.max(0, ...before.map(musicEnd))
     for (const piece of stack) {
       const t = traits.get(piece.id)!
-      now.push(lay(piece, t, piece === lead ? leader : settle(piece, t, leader), piece === lead, now, before, over))
+      now.push(lay(piece, t, piece === lead ? leader : settle(piece, t, leader, besideIn(now, piece)), piece === lead, now, before, over))
     }
     // Only now is it known how long the ones that go round as needed are needed.
     const until = Math.max(-Infinity, ...now.filter((l) => l.piece.times !== AS_NEEDED).map(musicEnd))
@@ -222,6 +237,9 @@ export function layOut(trial: Trial, traits: ReadonlyMap<Id, Traits>): Placed[] 
   })
 }
 
+/** The one it was recorded over, if it is playing on top of that. */
+const besideIn = (now: Laid[], { along }: Piece) => (along && now.find((l) => l.piece.id === along.id)) ?? null
+
 /**
  * `now` is what it plays on top of. If that is nothing, it comes after `before`, which is over at `over`. One that `leads`
  * is fitted to nobody, so it keeps its own beat.
@@ -232,7 +250,9 @@ function lay(piece: Piece, t: Traits, s: Settled, leads: boolean, now: Laid[], b
   const grid = (now.length ? now : before).find((l) => l.tempo !== null)
   const beat = 60 / (grid?.tempo ?? s.tempo ?? 60 / PLAIN_BEAT)
   const head = t.from / rate
-  const begins = now.length ? startOf(now[0]) : over
+  const beside = besideIn(now, piece)
+  const played = beside && placeOf(beside, heardAt(beside.traits.warp, piece.along!.at), 0) + (momentAt(t.warp, t.from) * piece.along!.shift.rate) / beside.shift.rate
+  const begins = played ?? (now.length ? startOf(now[0]) : over)
   const own = s.tempo === null ? head : timeAt(t.beats, t.tempo!, 0) / rate
   const tick = piece.fit.start && grid && s.tempo !== null ? barFor(grid, head - own, now.length ? { near: begins } : { after: over - beat / 2 }) : null
   const nudge = piece.beats * beat + piece.seconds
@@ -278,11 +298,16 @@ function roundOf(t: Traits, piece: Piece): number {
 
 type Settled = Pick<Placed, 'shift' | 'key' | 'tempo'> & { tuning: number }
 
-/** Key and speed. `lead` is null for the piece the others follow. */
-function settle(piece: Piece, t: Traits, lead: Settled | null): Settled {
+/** Key and speed. `lead` is null for the piece the others follow, and `beside` is the one this was recorded over. */
+function settle(piece: Piece, t: Traits, lead: Settled | null, beside: Settled | null = null): Settled {
   let semitones = 0
   let retune = 0
-  if (lead?.key && t.key && piece.fit.key) {
+  if (beside && piece.fit.key) {
+    // They fitted when it was played. So it goes wherever the other has gone since.
+    const moved = beside.shift.semitones - piece.along!.shift.semitones
+    semitones = Math.round(moved)
+    retune = Math.abs(moved - semitones) < 1e-6 ? 0 : moved - semitones
+  } else if (lead?.key && t.key && piece.fit.key) {
     semitones = nearestShift(t.key, lead.key)
     // Two people, or one on two days, are rarely in tune with each other.
     retune = (lead.tuning - t.tuning) / 100
@@ -290,7 +315,8 @@ function settle(piece: Piece, t: Traits, lead: Settled | null): Settled {
     if (Math.abs(retune) < 0.05) retune = 0
   }
   let rate = 1
-  if (lead?.tempo && t.tempo && piece.fit.speed) rate = nearestSpeed(t.tempo * t.own.rate, lead.tempo)
+  if (beside && piece.fit.speed) rate = beside.shift.rate / piece.along!.shift.rate
+  else if (lead?.tempo && t.tempo && piece.fit.speed) rate = nearestSpeed(t.tempo * t.own.rate, lead.tempo)
   semitones += piece.semitones
   rate = Math.min(FASTEST, Math.max(SLOWEST, t.own.rate * rate * piece.speed))
   return {

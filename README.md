@@ -10,6 +10,8 @@ an arrangement and say what each idea is in it. The recordings themselves never 
 Everything runs on your own device. There is no account, and nothing is uploaded. If you want the same songs on your
 phone and laptop, [they can share a folder](docs/sync.md).
 
+Record to a click, or over an idea you have already, and the new one is put just where you played it.
+
 Strum a guitar and you get a chart of the chords, beat by beat, with the shapes to play them.
 
 **Early days.** Tunes and strummed chords are written out. Beats can be recorded and played back, but are not turned into
@@ -53,6 +55,12 @@ Then open http://localhost:5173 in Chrome or Edge.
   as that decides how it is listened to.
 * *Go round* repeats an idea for as long as the ones it plays with. If it starts again too early or too late, change the
   length of each time under *Adjust*.
+* *Play along*, on the first page, counts you in and records you to a click. *Record over it*, on an idea or where you try them
+  together, plays that in your headphones instead, round and round if you like. Wear headphones, or the microphone hears it too.
+  Without any, choose a click that only counts you in.
+* The first time, open *Sound delay* there and measure it, with an earpiece held against the microphone. Sound takes a moment to
+  go out and come back, more so with wireless headphones, and this is how the app knows where you played. If a take still sits a
+  little early or late, move its start under *Adjust*.
 * Once a day, the first page brings up an idea you have not looked at for two weeks or more. *Dig one out* does it whenever you
   like. *Try it with something* puts it beside any other idea, which is sometimes how songs start.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not

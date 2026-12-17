@@ -15,6 +15,8 @@
   import { arrangementTitle, attempt, book, clock, forgetArrangement, save, songOf, title } from './store.svelte'
   import { add, bench, change, clear, fitAll, keep, keptOne, open, standing, undo, unfit } from './trial.svelte'
 
+  let { onalong }: { onalong: () => void } = $props()
+
   const scrapOf = (id: Id): Scrap | undefined => book.scraps.find((s) => s.id === id)
   const pieces = $derived(bench.now.pieces.filter((p) => scrapOf(p.scrapId)))
   /** The take a piece plays: the one it says, or whichever is in use. */
@@ -186,10 +188,19 @@
   })
 
   const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
+  /** What it was recorded over, if it is on top of that, and so goes where that goes. */
+  const playedOver = (p: Piece): Piece | null => {
+    if (!p.along || !p.over) return null
+    for (let i = pieces.indexOf(p) - 1; i >= 0; i--) {
+      if (pieces[i].id === p.along.id) return pieces[i]
+      if (!pieces[i].over) return null
+    }
+    return null
+  }
   const later = (p: Piece) => {
     const beats = p.beats ? `${signed(p.beats)} beat${Math.abs(p.beats) === 1 ? '' : 's'}` : ''
     const ms = Math.round(p.seconds * 1000)
-    return [beats, ms ? `${signed(ms)} ms` : ''].filter(Boolean).join(', ') || '0'
+    return [beats, ms ? `${signed(ms)} ms` : ''].filter(Boolean).join(', ') || (playedOver(p) && !p.fit.start ? 'As it was played' : '0')
   }
 
   /** What the app makes of a piece, and what is being done to it. */
@@ -203,7 +214,9 @@
     const key = t.key && laid.key ? (keyName(t.key) === keyName(laid.key) ? keyName(t.key) : `${keyName(t.key)} → ${keyName(laid.key)}`) : 'No key'
     const [a, b] = [Math.round((t.tempo ?? 0) * t.own.rate), Math.round(laid.tempo ?? 0)]
     const round = p.times === 1 ? '' : laid.passes.length === 1 ? ' · once is enough' : ` · ${laid.passes.length} times round`
-    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${round}`
+    const under = playedOver(p)
+    const over = under ? ` · recorded over ${title(scrapOf(under.scrapId)!)}` : ''
+    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${round}${over}`
   }
 
   const beatSays = (p: Piece, laid: Placed) =>
@@ -269,6 +282,7 @@
     </section>
     <div class="row">
         <button onclick={fitAll} disabled={pieces.length < 2}>Fit them together</button>
+        <button onclick={onalong} disabled={!placed.length} title="Hear this while you record something to go with it">Record over it</button>
         <button onclick={unfit} disabled={pieces.every((p) => !nudged(p) && !Object.values(p.fit).some(Boolean))}>As they were</button>
         <button class="quiet" onclick={() => { halt(); clear() }}>Clear</button>
     </div>

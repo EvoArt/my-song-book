@@ -1,19 +1,27 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { toFloat } from '../core/dsp/wav'
-  import { addTake, KIND_NAMES, newScrap, newSong, type Id, type ScrapKind } from '../core/model'
+  import { addTake, firstEdits, KIND_NAMES, newScrap, newSong, type Id, type RecordingInfo, type ScrapKind } from '../core/model'
   import { deleteRecordings, loadRecording } from '../platform/db'
   import { listenTo } from '../platform/listener'
   import { play, stop } from '../platform/player'
+  import type { Made } from './session.svelte'
   import { attempt, book, changed, refresh, save, songOf, title, when } from './store.svelte'
 
-  /** `songId` and `scrapId` say where it was recorded, which is the likely place for it. */
-  let { recordingId, songId, scrapId, onclose }: { recordingId: Id; songId: Id | null; scrapId: Id | null; onclose: () => void } = $props()
+  /**
+   * `songId` and `scrapId` say where it was recorded, which is the likely place for it. `over` is what it was played over, if
+   * anything, and `join` puts it there.
+   */
+  let { recordingId, songId, scrapId, over = null, join, onclose }: {
+    recordingId: Id; songId: Id | null; scrapId: Id | null; over?: Id | null; join?: Made['join']; onclose: () => void
+  } = $props()
 
   // Only the starting choices; the user changes them from here.
   // svelte-ignore state_referenced_locally
   const from = book.scraps.find((s) => s.id === scrapId && !s.loose)
-  let kind = $state<ScrapKind>(from?.kind ?? 'tune')
+  const under = book.scraps.find((s) => s.id === over)
+  // Something played over a tune is most likely not another tune.
+  let kind = $state<ScrapKind>(under ? (under.kind === 'tune' ? 'chords' : 'tune') : (from?.kind ?? 'tune'))
   /** '' for among the ideas, 'new' for a new song, or a song's id. */
   // svelte-ignore state_referenced_locally
   let place = $state<string>(from ? (songOf(from)?.id ?? '') : (songId ?? ''))
@@ -43,14 +51,29 @@
     await play([{ samples: toFloat(r.pcm), sampleRate: r.sampleRate }], () => (playing = false))
   })
 
+  /** Where it was played over something, the two of them are what the user wants to hear next. */
+  function show(elsewhere: string, scrapId: Id, versionId: Id | null = null) {
+    // Asked before closing, as what this was opened with is gone after that.
+    const to = join ? '#/try' : elsewhere
+    join?.(scrapId, versionId)
+    onclose()
+    location.hash = to
+  }
+
+  /** Left for later, it is among the ideas as it is. */
+  function later() {
+    const loose = join && book.scraps.find((s) => s.loose && s.versions[0].recordingId === recordingId)
+    if (loose) show('', loose.id)
+    else onclose()
+  }
+
   const file = () => attempt(async () => {
+    const edits = firstEdits(($state.snapshot(book.recordings[recordingId]) as RecordingInfo | undefined) ?? {})
     const other = matching.find((s) => s.id === into)
     if (other) {
-      addTake(other, recordingId)
+      const version = addTake(other, recordingId, Date.now(), edits)
       await save(other)
-      onclose()
-      location.hash = other.songId && place ? `#/song/${other.songId}` : `#/scrap/${other.id}`
-      return
+      return show(other.songId && place ? `#/song/${other.songId}` : `#/scrap/${other.id}`, other.id, version.id)
     }
     let songId: Id | null = place || null
     if (place === 'new') {
@@ -58,10 +81,9 @@
       await save(song)
       songId = song.id
     }
-    const scrap = newScrap(kind, recordingId, songId, name.trim())
+    const scrap = newScrap(kind, recordingId, songId, name.trim(), Date.now(), edits)
     await save(scrap)
-    onclose()
-    location.hash = songId ? `#/song/${songId}` : `#/scrap/${scrap.id}`
+    show(songId ? `#/song/${songId}` : `#/scrap/${scrap.id}`, scrap.id)
   })
 
   const discard = () => attempt(async () => {
@@ -73,12 +95,14 @@
   })
 </script>
 
-<dialog bind:this={dialog} {onclose} aria-labelledby="file-heading">
+<dialog bind:this={dialog} onclose={later} aria-labelledby="file-heading">
   <form onsubmit={(e) => { e.preventDefault(); void file() }}>
     <div class="row">
       <h2 id="file-heading" class="grow">Got it. Where does it go?</h2>
       <button type="button" onclick={listen}>{playing ? 'Stop' : 'Play'}</button>
     </div>
+
+    {#if join}<p class="small muted">It is put on top of {under ? `“${title(under)}”` : 'what you played it over'}, just where you played it.</p>{/if}
 
     <fieldset>
       <legend>What is it?</legend>

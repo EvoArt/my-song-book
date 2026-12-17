@@ -380,6 +380,13 @@
         <button onclick={() => changeTempo(0.5)} disabled={tempo < 60 || (!!corrected && !slower)}>Half</button>
         <button onclick={() => changeTempo(2)} disabled={tempo > 160}>Double</button>
       </div>
+      {#if version.edits.pulse && !corrected}
+        {@const { pulse } = version.edits}
+        <div>
+          <span>Played to a beat at {Math.round(pulse.tempo)}</span>
+          <button aria-pressed={!pulse.off} title="Off: the beat is worked out from the sound alone" onclick={() => edit({ pulse: { beats: pulse.beats, tempo: pulse.tempo, beatsPerBar: pulse.beatsPerBar, ...(!pulse.off && { off: true }) }, tempo: undefined, barShift: undefined })}>Read it by that</button>
+        </div>
+      {/if}
       <div>
         <span>Bar line</span>
         <button aria-label="Start a beat earlier in the bar" onclick={() => moveBarLine(-1)}>←</button>

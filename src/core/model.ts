@@ -32,6 +32,8 @@ export interface Recording {
   length: number
   /** Loudest sample, 0..1. */
   peak: number
+  /** The beat it was played to, if there was one. A scrap made from it gets it as a setting, which is what is used. */
+  pulse?: Pulse
   /** Mono 16-bit. */
   pcm: Int16Array<ArrayBuffer>
 }
@@ -62,6 +64,17 @@ export interface WrittenNote {
 export interface BeatMark {
   time: number
   tick: number
+}
+
+/**
+ * The beat that was in the headphones while a take was recorded: a click, or another scrap. Times are in the take itself, so
+ * what was played on the beat is on it here too. Nothing has to be guessed about the rhythm then but what the player meant.
+ */
+export interface Pulse {
+  /** At least one. */
+  beats: BeatMark[]
+  tempo: number
+  beatsPerBar: number
 }
 
 /** A tune on the page, and how it lines up with the recording. */
@@ -110,6 +123,8 @@ export interface Edits {
   tempo?: number
   /** Moves the bar lines: quarter notes added before the first note. */
   barShift?: number
+  /** The beat it was played to. `tempo` can then only halve or double it. With `off` the take is read as if there had been none. */
+  pulse?: Pulse & { off?: true }
   /** Octaves added to the written pitch. */
   octave?: number
   /** The key it was sung in, if the user has corrected the guess. As sung, before transposing. */
@@ -148,6 +163,10 @@ export interface Shift {
 
 /** How a version's recording sounds: in the key it is written in, at the speed chosen. */
 export const shiftOf = (edits: Edits): Shift => ({ semitones: edits.transpose ?? 0, rate: edits.speed ?? 1 })
+
+/** The settings a recording starts with: none, unless it was played to a beat. */
+export const firstEdits = ({ pulse }: Pick<RecordingInfo, 'pulse'>): Edits =>
+  pulse ? { pulse, ...(pulse.beatsPerBar !== 4 && { beatsPerBar: pulse.beatsPerBar }) } : {}
 
 export interface Version {
   id: Id
@@ -199,8 +218,8 @@ export function newVersion(recordingId: Id, name: string, edits: Edits = {}, now
   return { id: newId(), name, createdAt: now, recordingId, edits: { ...edits } }
 }
 
-export function newScrap(kind: ScrapKind, recordingId: Id, songId: Id | null, name = '', now = Date.now()): Scrap {
-  const version = newVersion(recordingId, 'Take 1', {}, now)
+export function newScrap(kind: ScrapKind, recordingId: Id, songId: Id | null, name = '', now = Date.now(), edits: Edits = {}): Scrap {
+  const version = newVersion(recordingId, 'Take 1', edits, now)
   return { schema: SCHEMA, id: newId(), name, words: '', tags: [], kind, songId, updatedAt: now, versions: [version], activeVersionId: version.id }
 }
 
@@ -212,7 +231,7 @@ export function looseScrap(r: RecordingInfo, taken: Set<Id> = new Set()): Scrap 
   const id = taken.has(r.id) ? newId() : r.id
   return {
     schema: SCHEMA, id, name: '', words: '', tags: [], kind: 'tune', songId: null, updatedAt: r.createdAt,
-    versions: [{ id: r.id, name: 'Take 1', createdAt: r.createdAt, recordingId: r.id, edits: {} }], activeVersionId: r.id, loose: true,
+    versions: [{ id: r.id, name: 'Take 1', createdAt: r.createdAt, recordingId: r.id, edits: firstEdits(r) }], activeVersionId: r.id, loose: true,
   }
 }
 
@@ -230,8 +249,8 @@ function nextTakeName(scrap: Scrap): string {
 }
 
 /** Files a recording as another version of a scrap, and makes it the active one. */
-export function addTake(scrap: Scrap, recordingId: Id, now = Date.now()): Version {
-  const version = newVersion(recordingId, nextTakeName(scrap), {}, now)
+export function addTake(scrap: Scrap, recordingId: Id, now = Date.now(), edits: Edits = {}): Version {
+  const version = newVersion(recordingId, nextTakeName(scrap), edits, now)
   scrap.versions.push(version)
   scrap.activeVersionId = version.id
   scrap.updatedAt = now

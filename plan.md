@@ -108,7 +108,8 @@ Strums and beats can be recorded, filed, versioned and played in M1. Strums are 
 - [x] Add a chord where there is none, and move a change by a beat (0.9.0, not yet tried by a person)
 - [x] Correct notes on the page: pitch, start, length, split, join, add, delete, undo. Saved with the version, so
       re-analysis keeps them (built 2026-12-12, not yet tried by a person)
-- [ ] Record along: count-in, click or an existing part in headphones, with latency calibration
+- [x] Record along: count-in, click or existing scraps in headphones, with the delay of the device measured. The take goes where
+      it was played, and is read by the beat it was played to (0.12.0, not yet tried by a person or on a real sound card)
 - [x] Sync between phone and laptop, through a folder that Syncthing carries (built 2026-12-12, not yet tried on a real
       phone or with Syncthing itself). See `docs/sync.md`
 
