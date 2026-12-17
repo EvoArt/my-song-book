@@ -7,11 +7,12 @@
  */
 
 import { PPQ, shiftOf, type BeatMark, type Edits, type Id, type Key, type ScrapKind, type Shift } from './model'
-import { readStrum, strumRhythm } from './music/chart'
+import { readStrum } from './music/chart'
+import { readBeat } from './music/drums'
 import { heardAt, momentAt, pull, warpBy, type Warp } from './music/grid'
 import { pc, rankChroma, transposeKey } from './music/key'
 import { tickAt, timeAt } from './music/rhythm'
-import { write, type Listening } from './transcribe'
+import { strokesOf, write, type Listening } from './transcribe'
 
 /** Which parts of a fit are on. */
 export interface Fit {
@@ -107,7 +108,7 @@ export interface Traits {
   own: Shift
 }
 
-export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }: Omit<Listening, 'pitch'>): Traits {
+export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough, hits }: Omit<Listening, 'pitch'>): Traits {
   const beatsPerBar = edits.beatsPerBar ?? 4
   const own = shiftOf(edits)
   const written = kind === 'tune' && heard.length ? write({ heard, tuning }, edits) : null
@@ -120,18 +121,34 @@ export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }
       tempo: heard.length > 1 ? written.tempo : null, beats, beatsPerBar, own,
     }
   }
+  if (kind === 'beat') return beatTraits(edits, { rough, hits }, { beatsPerBar, own })
   const { from, to, attacks, chroma } = rough
-  const pitched = kind !== 'beat' && chroma.some((v) => v > 0)
+  const pitched = chroma.some((v) => v > 0)
   // The chords say more about the key than the pitch classes do by themselves.
-  const strum = pitched ? readStrum(rough, edits) : null
-  const rhythm = strum ?? strumRhythm(rough, edits)
-  const { beats, warp } = rhythm ? pull(rhythm.beats, rhythm.tempo, edits.grid) : { beats: [], warp: [] }
+  const strum = readStrum(rough, edits)
+  const { beats, warp } = strum ? pull(strum.beats, strum.tempo, edits.grid) : { beats: [], warp: [] }
   return {
     warp, from: heardAt(warp, from), to: heardAt(warp, to),
     // A last strum lasts half a beat at least. If it is on the one, the bar it starts is part of the scrap.
-    done: heardAt(warp, rhythm ? Math.min(to, attacks[attacks.length - 1] + 30 / rhythm.tempo) : to),
+    done: heardAt(warp, strum ? Math.min(to, attacks[attacks.length - 1] + 30 / strum.tempo) : to),
     key: pitched ? transposeKey(edits.key ?? (strum?.keys ?? rankChroma(chroma))[0].key, own.semitones) : null,
-    tuning: rough.tuning, tuned: false, tempo: rhythm?.tempo ?? null, beats, beatsPerBar, own,
+    tuning: rough.tuning, tuned: false, tempo: strum?.tempo ?? null, beats, beatsPerBar, own,
+  }
+}
+
+/** How long the last stroke of a drum is given before it is over. */
+const LAST_STROKE = 0.3
+
+function beatTraits(edits: Edits, { rough, hits }: Pick<Listening, 'rough' | 'hits'>, rest: Pick<Traits, 'beatsPerBar' | 'own'>): Traits {
+  const beat = readBeat(hits, edits)
+  const { beats, warp } = beat ? pull(beat.beats, beat.tempo, edits.grid) : { beats: [], warp: [] }
+  // What is written for a kit may start before the first hit in the recording, or go on after the last.
+  const strokes = strokesOf('beat', edits, { hits })
+  const [from, to] = strokes ? [strokes[0].at, strokes[strokes.length - 1].at + LAST_STROKE] : [Math.min(rough.from, hits[0]?.time ?? Infinity), Math.max(rough.to, (hits.at(-1)?.time ?? 0) + 0.1)]
+  const last = strokes ? strokes[strokes.length - 1].at : (hits.at(-1)?.time ?? to)
+  return {
+    warp, from: heardAt(warp, from), to: heardAt(warp, to), done: heardAt(warp, beat ? (strokes ? last + 30 / beat.tempo : Math.min(to, last + 30 / beat.tempo)) : to),
+    key: null, tuning: rough.tuning, tuned: false, tempo: beat?.tempo ?? null, beats, ...rest,
   }
 }
 

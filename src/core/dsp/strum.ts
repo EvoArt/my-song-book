@@ -36,25 +36,33 @@ const HIGHEST = 1300
 /** The octave from the lowest string up, E to the E flat above, so that every note is in it once. */
 const BASS_TOP = 160
 
-const FLUX_SECONDS = 0.023
 /** Bands for hearing attacks, each about a third of an octave. A ringing chord hides a new strum in some, not in all. */
 const BANDS = 24
-const FLUX_LOW = 80
-/** Frames either side of which an attack must be the sharpest rise. */
-const SPACING = 9
+
+/** What counts as an attack. */
+export interface Ear {
+  /** The range it listens to, in Hz. */
+  low: number
+  top: number
+  /** How much it looks at at once, in seconds. */
+  window: number
+  /** Frames either side of which an attack must be the sharpest rise. */
+  spacing: number
+  /** How far it must rise above what is usual around it, and what share of the sharpest in the take it must be. */
+  aboveUsual: number
+  aboveLoudest: number
+}
 /**
- * An attack must rise this far above what is usual around it, and this share of the sharpest in the take. Stricter finds
- * fewer false ones in synthetic strums, but loses the beat of a real guitar. `npm run measure:strum` tries both.
+ * Stricter finds fewer false ones in synthetic strums, but loses the beat of a real guitar. `npm run measure:strum` tries both.
  */
-const ABOVE_USUAL = 2.3
-const ABOVE_LOUDEST = 0.12
+const STRUMS: Ear = { low: 80, top: 5000, window: 0.023, spacing: 9, aboveUsual: 2.3, aboveLoudest: 0.12 }
 
 export function roughly(samples: Float32Array, sampleRate: number): Rough {
   const factor = Math.max(1, Math.floor(sampleRate / 11025))
   const x = decimate(samples, factor)
   const sr = sampleRate / factor
   const [from, to] = edges(x, sr)
-  return { from, to, attacks: findStrikes(x, sr, from, to), ...colours(x, sr, from, to) }
+  return { from, to, attacks: findStrikes(x, sr, from, to, STRUMS), ...colours(x, sr, from, to) }
 }
 
 /** The first and last moments above the noise. A recording has a breath before it and a reach for the button after. */
@@ -90,12 +98,13 @@ function spectrum(x: Float32Array, centre: number, size: number, re: Float64Arra
 const powerOfTwo = (n: number) => 2 ** Math.ceil(Math.log2(n))
 
 /** Where the sound suddenly gets louder in many bands at once. */
-function findStrikes(x: Float32Array, sr: number, from: number, to: number): number[] {
-  const size = Math.round(FLUX_SECONDS * sr)
+export function findStrikes(x: Float32Array, sr: number, from: number, to: number, ear: Ear): number[] {
+  const { low, spacing } = ear
+  const size = Math.round(ear.window * sr)
   const N = powerOfTwo(size)
   const [re, im] = [new Float64Array(N), new Float64Array(N)]
-  const top = Math.min(sr / 2, 5000)
-  const edge = Array.from({ length: BANDS + 1 }, (_, b) => Math.round((FLUX_LOW * (top / FLUX_LOW) ** (b / BANDS) * N) / sr))
+  const top = Math.min(sr / 2, ear.top)
+  const edge = Array.from({ length: BANDS + 1 }, (_, b) => Math.round((low * (top / low) ** (b / BANDS) * N) / sr))
   const frames = Math.floor(x.length / sr / HOP_SECONDS)
   const loud = new Float64Array(frames * BANDS)
   let most = 0
@@ -120,14 +129,14 @@ function findStrikes(x: Float32Array, sr: number, from: number, to: number): num
   const out: number[] = []
   for (let f = 1; f < frames; f++) {
     const t = f * HOP_SECONDS
-    if (t < from - 0.05 || t > to || rise[f] < sharpest * ABOVE_LOUDEST) continue
+    if (t < from - 0.05 || t > to || rise[f] < sharpest * ear.aboveLoudest) continue
     let peak = true
-    for (let g = Math.max(0, f - SPACING); g <= Math.min(frames - 1, f + SPACING); g++) {
+    for (let g = Math.max(0, f - spacing); g <= Math.min(frames - 1, f + spacing); g++) {
       if (rise[g] > rise[f] || (rise[g] === rise[f] && g < f)) peak = false
     }
     if (!peak) continue
     const around = Array.from(rise.subarray(Math.max(0, f - 40), f + 41)).sort((a, b) => a - b)
-    if (rise[f] > ABOVE_USUAL * around[around.length >> 1]) out.push(Math.max(from, t - HOP_SECONDS))
+    if (rise[f] > ear.aboveUsual * around[around.length >> 1]) out.push(Math.max(from, t - HOP_SECONDS))
   }
   return out
 }

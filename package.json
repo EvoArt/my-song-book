@@ -1,7 +1,7 @@
 {
   "name": "my-song-book",
   "private": true,
-  "version": "0.14.0",
+  "version": "0.15.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "measure": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure.test.ts",
     "measure:voice": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-voice.test.ts",
     "measure:strum": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-strum.test.ts",
+    "measure:beat": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-beat.test.ts",
     "measure:shift": "node tools/shift.mjs",
     "measure:trial": "node tools/trial.mjs",
     "measure:along": "node tools/along.mjs",

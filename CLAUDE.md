@@ -30,6 +30,7 @@ npm run phone     # builds, then opens the browser version on a phone plugged in
 npm run measure        # how often synthetic tunes come back exactly right
 npm run measure:voice  # agreement with sam's analysis of a real vocal stem
 npm run measure:strum  # key, tempo and chords of synthetic strums, and of a real guitar stem from sam
+npm run measure:beat   # hits, drums, tempo and bar lines of synthetic beats, and of a real kit from sam
 npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
 npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
 npm run measure:tune   # pulls a synthetic hum and a real singer into tune and reads them back; WAVs in .tune/
@@ -51,6 +52,8 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/dsp/` | Pitch track, note segmentation, pulling a voice into tune, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, chord shapes and the capo, tab fingering, notation (alphaTex) |
 | `src/core/music/chart.ts` | The chords of a strum: its beat, then a chord for each, under the key that makes most sense of them |
+| `src/core/dsp/hits.ts`, `kit.ts` | When something was hit and what colour it has; a drum kit made from nothing |
+| `src/core/music/drums.ts` | A beat written out: hits sorted into kinds, what each stands for, the bar line, changes by hand |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
@@ -200,6 +203,21 @@ again on the corrected tune's map, or they would follow the note.
 one, and then holds the whole chart and wins. An empty chart there means every chord was left out, which is not the same as
 absent. For a tune there is no such difference.
 
+**Hits are compared with each other, never with a drum.** Nobody's table sounds like anybody else's. `kindsOf` sorts the hits of one
+take into kinds that sound alike, and the darkest is guessed to be the kick. `edits.sounds` is what the user says instead, darkest
+first, and its length is how many kinds there are.
+
+**What the user calls a sound does not move the bar lines.** `beatRhythm` goes by its own guess at the drums, or renaming one
+could shift the whole page. `edits.drums` is a beat changed by hand, with the beat map it was written on, as `edits.chords` is.
+Changing `sounds` then goes through `rename`, so that the changes stay.
+
+**A kit is never stretched.** With `edits.asDrums` a beat is heard as drums from a list and in a trial. Its strokes are moments of the
+recording (`strokesOf`), and are put where those are heard (`strokesHeard`), so warps, fits and speed need no mention there. Play
+a scrap through `layerOf` or `sourceOf`, or it will be heard as recorded in that one place. The card's own "Play recording" always is.
+
+**The groove is the beat map.** Drums play where the hits were played, and "Pull to the beat" takes them to a steady one. There is no
+other setting for it.
+
 **The odds in `harmony.ts` are opinions.** They are written by hand. Do not replace them with Chordonomicon's, which
 are CC BY-NC, while this repository is public. Change them because of how something sounded to a person.
 
@@ -324,6 +342,14 @@ estimate once and silently emptied about half of all takes.
 
 * Reading by a beat (0.12.0): synthetic hums of three tunes, played to a click at 70, 100, 140 and 170 bpm with 18 ms of jitter, get
   every rhythm right, also when all of it is 40 ms late or 30 early. One hum of each.
+
+* Beats (0.15.0, 2026-12-17): synthetic mouths and tables, seven grooves in four and one in three, at 75, 95 and 120 bpm, four bars
+  each. The tempo and the bar line are right every time, and the whole page in all of 192 takes, in 188 of 192 with the hats 10 dB
+  quieter, and in all of 192 in a noisy room. Nine hits in ten are found within 1.3 ms. The sounds have nothing of the app's kit in them, but
+  each kind is far more alike than a person's would be, and no two fall together. On 11 stretches of 15 s of a real kit, separated from a
+  song, the tempo comes out within 68 to 74 bpm six times, and at double that five times. Nobody has written down what is played
+  there, so nothing is known of the drums. The thresholds were chosen on these same sounds. No person has tapped or beatboxed into it, and
+  nobody has listened to the kit.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same

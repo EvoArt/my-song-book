@@ -1,13 +1,13 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
 import type { Arrangement, Item } from '../core/arrangement'
-import { activeVersion, bornAt, KIND_NAMES, looseScrap, shiftOf, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
+import { activeVersion, bornAt, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { same } from '../core/same'
 import {
   allRecordings, deleteScrap, loadArrangements, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
-import { soundOfVersion } from '../platform/listener'
+import { layerOf } from '../platform/listener'
 import { play, stop } from '../platform/player'
 import { attend } from './recall.svelte'
 
@@ -195,7 +195,7 @@ export const when = (time: number) =>
 /** Which scrap is playing from a list, if any. */
 export const heard = $state({ id: '' as Id | '' })
 
-/** Plays a scrap's recording, or stops it if it is the one playing. */
+/** Plays a scrap, or stops it if it is the one playing. */
 export const hearScrap = (scrap: Scrap) =>
   attempt(async () => {
     const again = heard.id === scrap.id
@@ -206,13 +206,13 @@ export const hearScrap = (scrap: Scrap) =>
     if (!book.recordings[version.recordingId]) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
     attend(scrap.id)
-    const sound = await soundOfVersion(scrap.kind, version).catch((e) => {
+    const layer = await layerOf(scrap.kind, version).catch((e) => {
       if (heard.id === scrap.id) heard.id = ''
       throw e
     })
     // Stopped, or another one started, while this one was being listened to.
     if (heard.id !== scrap.id) return
-    await play([{ ...sound, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' }], () => {
+    await play([layer], () => {
       if (heard.id === scrap.id) heard.id = ''
     })
   })

@@ -1,12 +1,14 @@
 /** Listening to a recording, off the main thread, once per recording. */
 
-import type { Id, ScrapKind, Version } from '../core/model'
+import { shiftOf, type Id, type ScrapKind, type Version } from '../core/model'
+import { renderKit, strokesHeard } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
 import { toFloat } from '../core/dsp/wav'
 import type { Warp } from '../core/music/grid'
-import { retuneOf, type Listening } from '../core/transcribe'
+import { retuneOf, strokesOf, type Listening } from '../core/transcribe'
 import { traitsOf } from '../core/trial'
 import { cachedListening, cacheListening, loadRecording } from './db'
+import type { Layer } from './player'
 
 export type Ask = { id: number; pcm: Int16Array<ArrayBuffer>; sampleRate: number; tune?: { pitch: Float32Array; how: Retune } }
 export type Reply = { id: number; done: unknown } | { id: number; error: string }
@@ -75,14 +77,27 @@ export function soundOf(id: Id, how: Retune | null): Promise<Sound> {
 }
 
 /**
- * A version as it is to be heard, and how its sounds are moved in time. Only one pulled to the beat or into tune has to be
- * listened to first.
+ * A version's recording as it is to be heard, and how its sounds are moved in time. Only one pulled to the beat or into tune
+ * has to be listened to first.
  */
 export async function soundOfVersion(kind: ScrapKind, { recordingId, edits }: Version): Promise<Sound & { warp: Warp }> {
   const listening = edits.grid || (edits.inTune && kind === 'tune') ? await listenTo(recordingId) : null
   const sound = await soundOf(recordingId, listening && retuneOf(kind, edits, listening))
   return { ...sound, warp: listening && edits.grid ? traitsOf(kind, edits, listening).warp : [] }
 }
+
+/** A version as it is heard from a list: its recording with its settings, or a kit in place of that, if that was chosen. */
+export async function layerOf(kind: ScrapKind, version: Version): Promise<Layer> {
+  const { recordingId, edits } = version
+  const listening = kind === 'beat' && edits.asDrums ? await listenTo(recordingId) : null
+  const strokes = listening && strokesOf(kind, edits, listening)
+  if (strokes) {
+    const heard = strokesHeard(strokes, traitsOf(kind, edits, listening).warp, shiftOf(edits).rate).strokes
+    return { samples: renderKit(heard.map((s) => ({ ...s, at: s.at - heard[0].at })), KIT_RATE), sampleRate: KIT_RATE }
+  }
+  return { ...(await soundOfVersion(kind, version)), shift: shiftOf(edits), voice: kind === 'tune' }
+}
+const KIT_RATE = 44100
 
 async function recordingOf(id: Id) {
   const recording = await loadRecording(id)

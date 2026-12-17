@@ -1,10 +1,13 @@
 /** Samples in, written tune out. */
 
+import { findHits, type Hit } from './dsp/hits'
+import type { Stroke } from './dsp/kit'
 import { findNotes } from './dsp/notes'
 import { trackPitch } from './dsp/pitch'
 import { roughly, type Rough } from './dsp/strum'
 import type { Retune } from './dsp/retune'
 import type { Edits, HeardNote, Key, ScrapKind, Transcription, WrittenChord, WrittenNote } from './model'
+import { readBeat } from './music/drums'
 import { placeChords, transposeChords } from './music/harmony'
 import { rankKeys, transposeKey } from './music/key'
 import { findRhythm, rhythmOptions, timeAt } from './music/rhythm'
@@ -19,12 +22,14 @@ export interface Listening {
   pitch: Float32Array
   /** What can be told of any sound, whether or not it is a tune. */
   rough: Rough
+  /** What was hit, if it is a beat. */
+  hits: Hit[]
 }
 
 export function listen(samples: Float32Array, sampleRate: number): Listening {
   const track = trackPitch(samples, sampleRate)
   const { notes, tuning } = findNotes(track)
-  return { heard: notes, tuning: Math.round(tuning * 100), pitch: track.midi, rough: roughly(samples, sampleRate) }
+  return { heard: notes, tuning: Math.round(tuning * 100), pitch: track.midi, rough: roughly(samples, sampleRate), hits: findHits(samples, sampleRate) }
 }
 
 /** The quick half: what the notes mean under the current settings. */
@@ -57,6 +62,15 @@ export function retuneOf(kind: ScrapKind, edits: Edits, listening: Pick<Listenin
     })
   }
   return aims.length ? { aims, amount: edits.inTune, grip: edits.grip ?? 'gentle' } : null
+}
+
+/**
+ * What a kit plays in place of a beat's recording, or null if the recording is what is heard. Times are moments of the
+ * recording, so that whatever is done to that, in time or speed, can be done to these. One put in by hand may be before its start.
+ */
+export function strokesOf(kind: ScrapKind, edits: Edits, { hits }: Pick<Listening, 'hits'>): Stroke[] | null {
+  const beat = kind === 'beat' && edits.asDrums ? readBeat(hits, edits) : null
+  return beat && beat.hits.length ? beat.hits.map(({ tick, drum, level }) => ({ at: timeAt(beat.beats, beat.tempo, tick), drum, level })) : null
 }
 
 export interface Sheet {

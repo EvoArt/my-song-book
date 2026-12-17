@@ -7,10 +7,10 @@
   import { anyOther } from '../core/recall'
   import { same } from '../core/same'
   import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
-  import { retuneOf, type Listening } from '../core/transcribe'
-  import { AS_NEEDED, carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed, type Traits } from '../core/trial'
+  import type { Listening } from '../core/transcribe'
+  import { AS_NEEDED, carryOn, layOut, lengthOf, type Fit, type Piece, type Placed } from '../core/trial'
   import { listenTo } from '../platform/listener'
-  import { mixTrial, type Source } from '../platform/mix'
+  import { mixTrial, sourceOf, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
   import { attend } from './recall.svelte'
@@ -44,16 +44,16 @@
 
   const sources = $derived.by(() => {
     const out = new Map<Id, Source>()
-    const known = new Map<Id, Traits>()
+    const known = new Map<Id, Source>()
     for (const p of pieces) {
       const scrap = scrapOf(p.scrapId)!
       const { id, recordingId, edits } = takeOf(p)
       const listening = heard.get(recordingId)
       const info = book.recordings[recordingId]
       if (typeof listening !== 'object' || !info) continue
-      const traits = known.get(id) ?? traitsOf(scrap.kind, edits, listening)
-      known.set(id, traits)
-      out.set(p.id, { recordingId, peak: info.peak, voice: scrap.kind === 'tune', traits, retune: retuneOf(scrap.kind, edits, listening) })
+      const source = known.get(id) ?? sourceOf(scrap.kind, edits, listening, info)
+      known.set(id, source)
+      out.set(p.id, source)
     }
     return out
   })
@@ -178,7 +178,7 @@
 
   // Anything changed while it plays is heard at once, from the same place in the music. What a piece is called, or that
   // it now says which take it plays, is nothing to hear.
-  const sounds = (all: Placed[]) => JSON.stringify(all.map((p) => [sources.get(p.piece.id)?.recordingId, sources.get(p.piece.id)?.retune, p]), (k, v) => (k === 'role' || k === 'versionId' ? undefined : v))
+  const sounds = (all: Placed[]) => JSON.stringify(all.map((p) => { const s = sources.get(p.piece.id); return [s?.recordingId, s?.retune, s?.strokes, p] }), (k, v) => (k === 'role' || k === 'versionId' ? undefined : v))
   let last = '[]'
   $effect(() => {
     const next = placed
@@ -262,7 +262,7 @@
     const laid = where.get(p.id)
     const t = sources.get(p.id)?.traits
     if (!laid || !t) return ''
-    const key = t.key && laid.key ? (keyName(t.key) === keyName(laid.key) ? keyName(t.key) : `${keyName(t.key)} → ${keyName(laid.key)}`) : 'No key'
+    const key = scrapOf(p.scrapId)!.kind === 'beat' ? `Beat, ${sources.get(p.id)!.strokes ? 'as drums' : 'as recorded'}` : t.key && laid.key ? (keyName(t.key) === keyName(laid.key) ? keyName(t.key) : `${keyName(t.key)} → ${keyName(laid.key)}`) : 'No key'
     const [a, b] = [Math.round((t.tempo ?? 0) * t.own.rate), Math.round(laid.tempo ?? 0)]
     const round = p.times === 1 ? '' : laid.passes.length === 1 ? ' · once is enough' : ` · ${laid.passes.length} times round`
     const under = playedOver(p)

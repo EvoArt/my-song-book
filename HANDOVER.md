@@ -8,6 +8,8 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.15.0: a beat becomes drums, the first half of M4. Made on the branch `drums`, from 0.14.0, and released from `main`. The user asked
+  for the next piece of work and its release.
 * 0.14.0: the chords of a strum under a tune, and two versions of a take side by side, which finishes M3. Made on the branch
   `side-by-side`, from 0.13.0, and released from `main`. The user asked for the next piece of work and its release.
 * 0.13.0: autotune (M3). The user asked for it on 2026-12-17, ahead of the rest of the list, and for the release.
@@ -359,16 +361,51 @@ Known and left alone:
 How it was checked: `npm test`, `npm run check`, and `npm run e2e`, screenshots looked at. Sync was not changed, and the long random
 test of it was not run. Not tried: Android, a real strum under a real tune, and any human ear.
 
+## What 0.15.0 came to: drums
+
+* `findHits` hears when something was hit, how hard, and how its sound is shared between eight bands. It is part of `listen`, so
+  `LISTENING_VERSION` is 5, and every recording is listened to once more, when it is next needed. It takes 1 to 2% of a take's length
+  on the laptop. Not known for a phone. Attacks are found by the same code as for strums, with its own settings (`Ear`).
+* `readBeat` in `drums.ts` sorts the hits into one to three kinds, gives them drums, finds the beat, and writes a page. Which drum
+  answers which decides between half and double speed, and where the bar starts. With one kind only, the first hit is on the one.
+* The card of a beat has "Play drums", "Play both" and "Drums": what each sound is, with one to hear, and a box for each sixteenth.
+  A change is heard at once if the drums are playing. On a phone there are two beats to a line.
+* `Edits.sounds`, `Edits.drums` and `Edits.asDrums` are new. Sync and song files carry them as part of the version. Versions before this
+  keep them and ignore them.
+* `layerOf` (`listener.ts`) is how a list plays a scrap, and `sourceOf` (`mix.ts`) what a trial needs to know of one.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* A beat plays as recorded in trials and lists until "As drums" is pressed. That is a setting on the take, not on the trial.
+* There are three drums, all made in code (`kit.ts`). A stroke put in by hand is at 80%, and there is no changing how hard one is.
+* The drums follow how it was played. "Pull to the beat" is the only way to make them straight.
+* Told Half or Double, the first bar line stays at the same moment.
+
+Known and left alone:
+
+* Two drums struck at once are one sound, of a kind of their own if there are enough of them.
+* Everything goes to sixteenths, so triplets and swing are written wrong, though they still play where they were played.
+* A knock or a cough is a hit like any other. It can be taken out of the page, but has already had its say in the beat.
+* A roll faster than about 50 ms a stroke is heard as fewer.
+* Nothing adds a bar or copies one to the next. "Go round" in a trial does for a short one.
+* A take not filed yet is still heard as a tune, until the user says what it is.
+* "Play both" leaves out strokes put in before the recording begins. "Play drums" has them.
+
+How it was checked: `npm test`, `npm run check`, `npm run measure:beat`, `measure:strum` and `measure:trial`, and `npm run e2e`, which now
+records a synthetic beat, changes it, plays it under a strum and compares two versions of it. Screenshots looked at. Sync was not
+changed, and the long random test of it was not run. Not tried: Android, anybody's mouth or table, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. M4's first half: hits from a recording into kick, snare and hat, clustered within one take, then a step grid that can be played
-   and changed. Beats are the one kind of scrap that nothing is written out for, and synthetic hits can test the structure.
-2. The mixer and exports (M4): WAV and MIDI first, as they can be checked by reading them back.
+1. Exports (M4): WAV and MIDI first, as they can be checked by reading them back. A trial is one mix already, and the drums, tunes and
+   chords are all written out now.
+2. Generated patterns that follow a song's tempo and accents, and a bar of a beat copied over the rest. Both are lists of `DrumHit`.
+3. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already.
 
-With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, or to the odds in
-`harmony.ts`.
+With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
+`harmony.ts` and `drums.ts`, or to how the kit sounds.
 
 ## Known and left alone
 
@@ -398,10 +435,12 @@ Notes and chords:
 1. How a voice pulled into tune sounds, gently and hard. The files from `npm run measure:tune` are a quick way to hear it on a real
    singer. Then how a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.14.0 on the phone is the first real test of the database upgrade with real songs.
+   update from 0.4.0 to 0.15.0 on the phone is the first real test of the database upgrade with real songs.
 3. Whether the chords written for a real strum are the ones played, and whether they land on the right bars when written under a tune.
-4. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
-5. Whether sync works on the real phone with Syncthing.
+4. Whether a beat comes back right, beatboxed and tapped, on the phone: is every hit found, are the sounds told apart, does the bar
+   start in the right place. Keep the ones that go wrong. And whether the kit is worth listening to.
+5. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
+6. Whether sync works on the real phone with Syncthing.
 
 ## Small traps
 

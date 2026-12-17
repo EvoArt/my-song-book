@@ -2,6 +2,7 @@
 
 import type { Edits, Key, ScrapKind } from './model'
 import { chordName } from './music/chords'
+import { DRUM_NAMES } from './music/drums'
 import { transposeChords } from './music/harmony'
 import { keyName, transposeKey } from './music/key'
 import { distinct } from './music/shapes'
@@ -31,6 +32,11 @@ function says(kind: ScrapKind, e: Edits, key: Key | null): Record<string, string
       'Pulled into tune': e.inTune ? `${percent(e.inTune)}, ${GRIP[e.grip ?? 'gentle']}` : percent(0),
       Notes: e.tune ? `${e.tune.notes.length}, corrected` : 'As heard',
     }),
+    ...(kind === 'beat' && {
+      Drums: e.drums ? `${e.drums.hits.length} strokes, changed` : 'As heard',
+      Sounds: e.sounds ? e.sounds.map((d) => (d ? DRUM_NAMES[d] : 'left out')).join(', ') : 'A guess',
+      'With others': e.asDrums ? 'As drums' : 'As recorded',
+    }),
     Chords: named ?? (kind === 'chords' ? 'As heard' : 'None'),
     Key: e.key ? keyName(transposeKey(e.key, up)) : 'A guess',
     Capo: e.capo ? `${e.capo}` : 'None',
@@ -51,6 +57,7 @@ export function differences(kind: ScrapKind, a: Edits, b: Edits, key: Key | null
     if (x && y && !out.some((d) => d.what === what) && JSON.stringify(x) !== JSON.stringify(y)) out.push({ what, is: [one[what], `${other[what]}, but not the same`] })
   }
   if (kind === 'tune') apart('Notes', a.tune?.notes, b.tune?.notes)
+  if (kind === 'beat') apart('Drums', a.drums?.hits, b.drums?.hits)
   apart('Chords', a.chords?.chords, b.chords?.chords)
   return out
 }

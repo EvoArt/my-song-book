@@ -17,7 +17,7 @@ import { traitsOf } from '../src/core/trial'
 import { CAMPFIRE, strum, type Strumming } from '../test/support/strum'
 import { realGuitar, SAM } from './sam.mjs'
 
-const read = (x: Float32Array, rate: number) => traitsOf('chords', {}, { heard: [], tuning: 0, rough: roughly(x, rate) })
+const read = (x: Float32Array, rate: number) => traitsOf('chords', {}, { heard: [], tuning: 0, rough: roughly(x, rate), hits: [] })
 
 test('synthetic strums: how often key, tempo and bar come back right', () => {
   const songs: [string, Strumming['chords']][] = [

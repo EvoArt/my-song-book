@@ -1,22 +1,25 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { renderKit, strokesHeard } from '../core/dsp/kit'
   import { renderLine } from '../core/dsp/synth'
-  import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Id, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
+  import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Drum, type DrumHit, type Edits, type Id, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { likely, readStrum } from '../core/music/chart'
   import { accompany, chartLines, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
+  import { DRUM_NAMES, DRUMS, readBeat, rename, soundsFor } from '../core/music/drums'
   import { heardAt, momentAt, pull, type Warp } from '../core/music/grid'
   import { placeChords, transposeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
-  import { sheetFor, write, type Listening, type Sheet as Page } from '../core/transcribe'
+  import { sheetFor, strokesOf, write, type Listening, type Sheet as Page } from '../core/transcribe'
   import { traitsOf } from '../core/trial'
-  import { listenTo, soundOfVersion } from '../platform/listener'
+  import { listenTo, soundOf, soundOfVersion } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import ChordStrip from './ChordStrip.svelte'
+  import Drums from './Drums.svelte'
   import NoteTools from './NoteTools.svelte'
   import Shapes from './Shapes.svelte'
   import SideBySide from './SideBySide.svelte'
@@ -63,10 +66,7 @@
     trying = null
   })
 
-  /** A beat is only listened to once somebody wants it pulled to a steady one. */
-  const toHear = $derived(scrap.kind !== 'beat' || !!version.edits.grid)
   $effect(() => {
-    if (!toHear) return
     const id = recordingId
     void tries
     let stale = false
@@ -103,9 +103,12 @@
   const strum = $derived(scrap.kind === 'chords' ? listening && readStrum(listening.rough, version.edits) : null)
   /** What both have: where the beats are, how fast, and the likeliest keys. */
   const reading = $derived(written ?? strum)
+  const drums = $derived(scrap.kind === 'beat' ? listening && readBeat(listening.hits, version.edits) : null)
+  /** And what a beat has too. */
+  const timing = $derived(reading ?? drums)
   /** How far the recording is pulled to a steady beat, and where each beat is heard then. */
   const grid = $derived(version.edits.grid ?? 0)
-  const beats = $derived(reading ? pull(reading.beats, reading.tempo, grid).beats : [])
+  const beats = $derived(timing ? pull(timing.beats, timing.tempo, grid).beats : [])
   /** How far a voice is pulled into tune, and how closely it is held there. */
   const inTune = $derived(version.edits.inTune ?? 0)
   const GRIPS = { gentle: 'Gently', quick: 'Quickly', hard: 'Hard' } as const
@@ -122,7 +125,7 @@
     : strum && songKey ? { notes: [], chords: transposeChords(chords, transpose), key: transposeKey(songKey, transpose), moved: transpose }
     : null,
   )
-  const tempo = $derived(reading?.tempo ?? 100)
+  const tempo = $derived(timing?.tempo ?? 100)
   /** Where the music is over. */
   const end = $derived(Math.max(strum?.end ?? 0, endOf(written?.notes ?? [], sheet?.chords)))
   const tex = $derived(
@@ -175,12 +178,15 @@
   const against = $derived(others.find((v) => v.id === wanted) ?? others.at(-1))
 
   /** Where what is playing has got to, as a moment of the recording, or of the page. */
-  const nowAt = () => (playing ? { what: playing, at: momentAt(moved, (heard?.position() ?? 0) * pace) } : null)
+  const nowAt = () => (playing ? { what: playing, at: momentAt(moved, ((heard?.position() ?? 0) - before) * pace) } : null)
+  /** What lets a version be told from another: its recording, or its drums if those are what is heard elsewhere. */
+  const soundOfSide = (v: Version): Source => (scrap.kind === 'beat' && v.edits.asDrums ? 'tune' : 'take')
+  const sideways = (what: Source | null) => what === 'take' || (what === 'tune' && scrap.kind === 'beat')
 
   /** Plays one of two versions, from where the other has got to if that is playing. */
   async function hearSide(v: Version) {
     const was = resuming ?? nowAt()
-    if (was?.what !== 'take') return start('take', undefined, v)
+    if (!was || !sideways(was.what)) return start(soundOfSide(v), undefined, v)
     if (side === v.id) {
       // Also if it is still getting ready.
       resuming = null
@@ -191,7 +197,7 @@
     }
     resuming = was
     const mine = ++shifts
-    await start('take', was.at, v)
+    await start(soundOfSide(v), was.at, v)
     if (mine === shifts) resuming = null
   }
   /** The other one is the one to go on with, and this one is beside it then. */
@@ -222,6 +228,8 @@
   let moved: Warp = []
   /** And how fast it goes. */
   let pace = 1
+  /** How long it plays before the recording would begin, as drums put in by hand may. */
+  let before = 0
   const speeds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.33, 1.5, 1.75, 2]
   function faster(by: 1 | -1) {
     const i = speeds.findIndex((s) => s >= speed - 1e-9)
@@ -272,6 +280,21 @@
   }
   // A strum with every chord left out has none. Without a chart of its own it would have the ones that were heard.
   const useChords = (next: WrittenChord[]) => reading && edit({ chords: next.length || strum ? chart(next, reading) : undefined })
+
+  /** Drums as changed by hand. A change is heard at once if they are playing. */
+  const useDrums = (hits: DrumHit[]) => drums && shift({ drums: { hits, beats: drums.beats, tempo: drums.tempo } })
+  const useSounds = (sounds: (Drum | null)[]) => listening && shift(rename(listening.hits, $state.snapshot(version.edits) as Edits, sounds))
+  const strokeOne = (drum: Drum) => {
+    if (!playing) void attempt(async () => void (await play([{ samples: renderKit([{ at: 0, drum, level: 0.8 }], 44100), sampleRate: 44100 }], () => {})))
+  }
+  /** The hit of the recording that is most like the others of its kind. */
+  const hearKind = (i: number) => attempt(async () => {
+    const hits = listening!.hits
+    const { time } = hits[drums!.kinds[i].typical]
+    const { samples, sampleRate } = await soundOf(recordingId, null)
+    const until = Math.min(time + 0.4, (hits.find((h) => h.time > time)?.time ?? Infinity) - 0.01)
+    await play([{ samples: samples.slice(Math.max(0, Math.round((time - 0.01) * sampleRate)), Math.round(until * sampleRate)), sampleRate }], () => {})
+  })
 
   // Once a tune has been corrected these work on the corrected notes rather than asking for a new reading.
   // The chords keep their old beat map, and so move with the music.
@@ -331,6 +354,8 @@
       let place: (seconds: number) => number | null = () => null
       let warp: Warp = []
       const { rate } = shiftOf(of.edits)
+      let early = 0
+      let begin: number | null = null
       // At once, or a button pressed quickly again would not know what it is about.
       side = of.id
 
@@ -340,7 +365,19 @@
         warp = sound.warp
         layers.push({ ...sound, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(of.edits), voice: scrap.kind === 'tune' })
         // By the moment of the recording, as another version of it may be moved in time otherwise than the page in use.
-        if (reading && (written?.notes.length || strum)) place = (s) => tickAt(reading.beats, tempo, momentAt(warp, s * rate))
+        if (timing && (written?.notes.length || strum || drums)) place = (s) => tickAt(timing.beats, tempo, momentAt(warp, s * rate))
+      }
+      const strokes = what !== 'take' && listening ? strokesOf(scrap.kind, { ...of.edits, asDrums: true }, listening) : null
+      if (strokes) {
+        warp = traitsOf(scrap.kind, of.edits, listening!).warp
+        const kit = strokesHeard(strokes, warp, rate)
+        if (what === 'tune') {
+          // Alone they start with the first stroke, which may be before the recording does.
+          early = kit.before
+          begin = Math.max(0, kit.strokes[0].at - 0.05)
+        }
+        layers.push({ samples: renderKit(kit.strokes.map((s) => ({ ...s, at: s.at - kit.before + early })), 44100), sampleRate: 44100, gain: what === 'both' ? 0.6 : 1 })
+        place = (s) => timing && tickAt(timing.beats, tempo, momentAt(warp, (s - early) * rate))
       }
       if (what === 'both' && written) {
         // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
@@ -378,6 +415,7 @@
       playing = what
       moved = warp
       pace = rate
+      before = early
       attend(scrap.id)
       const now = await play(
         layers,
@@ -387,7 +425,7 @@
           tick = null
           heard = null
         },
-        heardAt(warp, resume ?? 0) / rate,
+        resume === undefined ? (begin ?? 0) : Math.max(0, heardAt(warp, resume) / rate + early),
       )
       if (mine !== sounding) return
       heard = now
@@ -401,15 +439,15 @@
     })
 </script>
 
-{#snippet howRead(sheet: Page)}
+{#snippet howRead(sheet: Page | null)}
   {#if editing}
     <div class="settings" aria-label="How it is read">
-      <div>
+      {#if sheet}<div>
         <span>Key</span>
         <select aria-label="Key" value={keyName(sheet.key)} onchange={(e) => chooseKey(e.currentTarget.value)}>
           {#each keys as k (keyName(k))}<option>{keyName(k)}</option>{/each}
         </select>
-      </div>
+      </div>{/if}
       {#if written}
         <div>
           <span>Octave</span>
@@ -417,12 +455,12 @@
           <button aria-label="Up an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) + 1 })}>+</button>
         </div>
       {/if}
-      <div>
+      {#if sheet}<div>
         <span>Capo</span>
         <select aria-label="Capo" value={capo} onchange={(e) => edit({ capo: Number(e.currentTarget.value) || undefined })}>
           {#each capos as says, fret (fret)}<option value={fret}>{says}</option>{/each}
         </select>
-      </div>
+      </div>{/if}
       <div>
         <span>Beats in a bar</span>
         {#each [3, 4] as n (n)}
@@ -506,6 +544,13 @@
         {/if}
         <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Chords</button>
       {/if}
+      {#if drums}
+        <button onclick={() => start('tune')} disabled={!drums.hits.length} title="Only the drums that are written down">{playing === 'tune' ? 'Stop' : 'Play drums'}</button>
+        {#if editing}
+          <button onclick={() => start('both')} disabled={!drums.hits.length} title="Both together, to check the drums">{playing === 'both' ? 'Stop' : 'Play both'}</button>
+        {/if}
+        <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Drums</button>
+      {/if}
       <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
     </TapeDeck>
     {#if linked && scrap.words.trim()}
@@ -515,7 +560,7 @@
 
   {#if editing && comparing && against}
     <SideBySide
-      kind={scrap.kind} {version} {others} {against} key={songKey ?? null} sounding={playing === 'take' ? side : null}
+      kind={scrap.kind} {version} {others} {against} key={songKey ?? null} sounding={sideways(playing) ? side : null}
       onpick={(id) => (wanted = id)} onhear={hearSide} onuse={useOther}
     />
   {/if}
@@ -568,10 +613,37 @@
     </div>
   {/if}
 
-  {#if scrap.kind === 'beat'}
-    <p class="muted small">Beats are not turned into drums yet. The recording is kept and can be played.</p>
-  {:else if problem}
+  {#if problem}
     <p class="warn" role="alert">This take could not be read: {problem}</p>
+  {:else if scrap.kind === 'beat'}
+    {#if !listening}
+      <p class="muted">Listening for the drums…</p>
+    {:else if !drums}
+      <p class="muted">No drums are written out, as this take has too few hits in it to find a beat. It is kept and can be played.</p>
+    {:else}
+      {@render howRead(null)}
+      {#if showSheet}
+        <section class="music" aria-label="Drums">
+          <Drums
+            beat={drums} {beatsPerBar} {tick} onuse={useDrums} onstroke={strokeOne} onhear={hearKind}
+            onname={(i, drum) => useSounds(drums!.kinds.map((k, j) => (i === j ? drum : k.drum)))}
+            onkinds={(many) => useSounds(soundsFor(listening!.hits, many))}
+          />
+          <div class="row">
+            <p class="small muted grow tip">{version.edits.drums ? 'Your beat.' : 'As heard: a guess until you change it.'} Tap a box to put a stroke in or take it out.</p>
+            <button class="quiet" onclick={undo} disabled={!history.length}>Undo</button>
+            {#if version.edits.drums || version.edits.sounds}<button class="quiet" onclick={() => edit({ drums: undefined, sounds: undefined })}>Back to what was heard</button>{/if}
+          </div>
+          <div class="row" role="group" aria-label="How it plays elsewhere">
+            <span class="small muted">From a list, and with other ideas, it plays</span>
+            <button aria-pressed={!version.edits.asDrums} onclick={() => edit({ asDrums: undefined })}>As recorded</button>
+            <button aria-pressed={!!version.edits.asDrums} onclick={() => edit({ asDrums: true })}>As drums</button>
+          </div>
+        </section>
+      {:else}
+        <p class="small muted">{DRUMS.toReversed().map((d) => [drums!.hits.filter((h) => h.drum === d).length, DRUM_NAMES[d].toLowerCase()] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}${n > 1 ? 's' : ''}`).join(', ')}{version.edits.asDrums ? '. Elsewhere it plays as drums.' : '.'}</p>
+      {/if}
+    {/if}
   {:else if scrap.kind === 'chords'}
     {#if !listening}
       <p class="muted">Listening for the chords…</p>

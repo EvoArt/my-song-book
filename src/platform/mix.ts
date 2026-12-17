@@ -5,10 +5,12 @@
  * them start on the sample they should, and trying a different start costs nothing, since the shifted audio is kept.
  */
 
+import { renderKit, strokesHeard, type Stroke } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
-import type { Id, Shift } from '../core/model'
+import type { Edits, Id, RecordingInfo, ScrapKind, Shift } from '../core/model'
 import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
-import { mixDown, trim, type Placed, type Traits } from '../core/trial'
+import { retuneOf, strokesOf, type Listening } from '../core/transcribe'
+import { mixDown, traitsOf, trim, type Placed, type Traits } from '../core/trial'
 import { soundOf } from './listener'
 import { atRate, isShifted, render } from './player'
 
@@ -50,13 +52,29 @@ export interface Source {
   traits: Traits
   /** How it is pulled into tune, if it is. */
   retune: Retune | null
+  /** What a kit plays instead of the recording, at moments of that, if it is to be heard so. */
+  strokes: Stroke[] | null
+}
+
+export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { id, peak }: Pick<RecordingInfo, 'id' | 'peak'>): Source {
+  return {
+    recordingId: id, peak, voice: kind === 'tune', traits: traitsOf(kind, edits, listening),
+    retune: retuneOf(kind, edits, listening), strokes: strokesOf(kind, edits, listening),
+  }
 }
 
 /** `sources` goes by piece. */
 export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number): Promise<Float32Array<ArrayBuffer>> {
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
-    const { recordingId, peak, voice, traits, retune } = sources.get(p.piece.id)!
+    const { recordingId, peak, voice, traits, retune, strokes } = sources.get(p.piece.id)!
+    if (strokes) {
+      // Quick to make, and so made for wherever each stroke is to fall.
+      return p.passes.map((zero, i) => {
+        const { strokes: heard, before } = strokesHeard(strokes, p.warps[i], p.shift.rate)
+        return { samples: renderKit(heard, sampleRate), at: zero - before, gain: p.piece.volume * PEAK }
+      })
+    }
     const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
     const [first, last] = [momentAt(traits.warp, traits.from), momentAt(traits.warp, traits.to)]
     // Following a beat that is not steady, it is moved differently each time round. If not, one is made and used again.

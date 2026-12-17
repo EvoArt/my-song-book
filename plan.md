@@ -93,7 +93,7 @@ Still to do before calling it finished:
 - [x] A permanent way onto the phone: an APK, on the GitHub releases page
 - [ ] Check on the phone: clean sound, *Send song*, installing an update over the top
 
-Strums and beats can be recorded, filed, versioned and played in M1. Strums are written out since 0.11.0, beats not yet.
+Strums and beats can be recorded, filed, versioned and played in M1. Strums are written out since 0.11.0, and beats since 0.15.0.
 
 ### M2: chords, correcting notes, and phone to laptop without thinking
 
@@ -160,9 +160,10 @@ agree about anything. These three come before what is left of M2, and in this or
 
 ### M4: beats and the mix
 
-- [ ] Hits from a recording (table, beatbox, muted strums) → kick, snare, hat. Cluster the hits within one take
-      rather than train on other people's beatboxing; the user can swap the labels
-- [ ] Drum kit, step grid, groove from the original performance or straight
+- [x] Hits from a recording (table, beatbox, muted strums) → kick, snare, hat. Cluster the hits within one take
+      rather than train on other people's beatboxing; the user can swap the labels (0.15.0, not yet tried by a person)
+- [x] Drum kit, step grid, groove from the original performance or straight. A beat can play as drums in a trial and from a
+      list (0.15.0, not yet tried or heard by a person)
 - [ ] Generated patterns that follow the song's tempo and accents
 - [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb. Export WAV, MP3, MIDI, MusicXML
 

@@ -104,6 +104,23 @@ export interface Chart {
   tempo: number
 }
 
+export type Drum = 'kick' | 'snare' | 'hat'
+
+/** One stroke of a drum, as written. */
+export interface DrumHit {
+  tick: number
+  drum: Drum
+  /** 0..1. How hard, against the hardest of its kind. */
+  level: number
+}
+
+/** A beat as changed by hand, and the beat map it was written on, which is used as a `Chart`'s is. */
+export interface DrumChart {
+  hits: DrumHit[]
+  beats: BeatMark[]
+  tempo: number
+}
+
 /** What a take comes to under its settings. Derived, so it can always be thrown away and recomputed. */
 export interface Transcription extends Tune {
   heard: HeardNote[]
@@ -159,6 +176,15 @@ export interface Edits {
   tune?: Tune
   /** The chords the user chose to go with the tune. */
   chords?: Chart
+  /**
+   * Only for a beat, as are the two below. The drum each kind of hit stands for, the darkest kind first, and null for one to
+   * leave out. There are as many kinds as there are names here. Absent means as guessed, and as many as can be told apart.
+   */
+  sounds?: (Drum | null)[]
+  /** The beat as changed by hand. Once this is here it is what gets written, as with `tune`. */
+  drums?: DrumChart
+  /** Heard as the drums that are written out, wherever it plays with others or from a list. Absent means as it was recorded. */
+  asDrums?: true
 }
 
 /** A recording's pitch and speed, changed apart from each other while it plays. The audio itself is never changed. */

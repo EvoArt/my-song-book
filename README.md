@@ -14,8 +14,9 @@ Record to a click, or over an idea you have already, and the new one is put just
 
 Strum a guitar and you get a chart of the chords, beat by beat, with the shapes to play them.
 
-**Early days.** Tunes and strummed chords are written out. Beats can be recorded and played back, but are not turned into
-drums yet. [plan.md](plan.md) says what is coming.
+Beatbox, or tap on a table, and you get a drum beat: kick, snare and hat on a grid you can change, played with your own timing.
+
+**Early days.** Most of this has been tested with made-up sounds only. [plan.md](plan.md) says what is coming.
 
 ## On an Android phone
 
@@ -71,6 +72,10 @@ Then open http://localhost:5173 in Chrome or Edge.
 * For a strum, choose *Strumming* when you file it, and start on the first beat of a bar. The chart is a guess: tap a chord to
   change it, with the likeliest others first in the list. *Play both* plays the written chords over your recording, to check
   them. If the wrong key is shown under *Edit*, put that right first, as the chords are judged by it.
+* For a beat, choose *Beat* when you file it, and start on the first beat of a bar. Make each sound clearly different, one at a time.
+  Under *Drums*, press ▶ to hear one of each sound and say which drum it is. Tap a box to put a stroke in or take it out.
+* If two sounds have been taken for one, press + beside *Sounds told apart*. If one has been split in two, press −.
+* *As drums* makes a beat play as drums when you try it with other ideas. *Pull to the beat* makes them steadier.
 * *Pull into tune*, under *Edit*, moves a voice towards the notes on the page, as far as you like. *Gently* leaves slides and
   vibrato alone, and *Hard* sounds like a machine. If it sings a wrong note, correct that note in the music.
 * *Pull to the beat*, under *Edit*, moves each note or stroke of a recording towards a steady beat, as far as you like. Your

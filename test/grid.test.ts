@@ -61,7 +61,7 @@ describe('pulling to the beat', () => {
     const l = listen(strum({ chords: [[0, 'major'], [7, 'major'], [0, 'major'], [7, 'major']], tempo: 100, pattern: CAMPFIRE, drift: 0.08 }), 48000)
     const t = traitsOf('chords', { grid: 1 }, l)
     expect(t.warp.length).toBeGreaterThan(10)
-    const none = traitsOf('chords', { grid: 1 }, { heard: [], tuning: 0, rough: { from: 0, to: 1, attacks: [0], chroma: new Array(12).fill(0), tuning: 0, ringing: { from: 0, chroma: new Float32Array(0), bass: new Float32Array(0) } } })
+    const none = traitsOf('chords', { grid: 1 }, { heard: [], tuning: 0, rough: { from: 0, to: 1, attacks: [0], chroma: new Array(12).fill(0), tuning: 0, ringing: { from: 0, chroma: new Float32Array(0), bass: new Float32Array(0) } }, hits: [] })
     expect(none).toMatchObject({ warp: [], tempo: null })
   })
 })
