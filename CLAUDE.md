@@ -54,6 +54,8 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
+| `src/core/together.ts` | The chords of scraps that play together, and those of a strum written under a tune |
+| `src/core/compare.ts` | What sets two versions of a take apart, in words |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
@@ -108,7 +110,17 @@ The one the others are fitted to is never moved.
 
 **A trial changes no scrap.** The fit and the nudges are on its pieces (`trial.ts`), never in `Edits`. It is kept in
 `localStorage` so that a find is not lost, and is not synced. Nothing is fitted until the user asks, and every change goes
-through `change` in `trial.svelte.ts`, which is what makes Undo work.
+through `change` in `trial.svelte.ts`, which is what makes Undo work. The one exception is the button that says it writes a
+strum's chords under a tune (`putChords` in `TryPage.svelte`). That is a setting on the tune's take, so the trial's Undo leaves it
+alone, and it has a button of its own to put back what was there.
+
+**Chords go under a tune where they are heard, not where the pages say** (`chordsUnder`). From the strum's recording to the time of
+the trial, and from there to the tune's recording and its page. So fits, nudges, warps and going round need no mention there, and
+two scraps that do not agree still get what they sound like. Which note it is goes by the tuning of both.
+
+**Two versions of one recording share its moments, not their seconds.** Going from one to the other as they play goes through
+`momentAt` and `heardAt`, each with its own warp and speed (`nowAt`, `hearSide` in `ScrapCard.svelte`). The page on show is always
+that of the version in use.
 
 **A kept arrangement changes only when the user says so.** The bench (`trial.svelte.ts`) remembers which arrangement it
 came from and how that was then. Playing about leaves the arrangement alone until "Keep the changes". Each piece kept names
@@ -283,6 +295,10 @@ estimate once and silently emptied about half of all takes.
 * Following a beat (2026-12-16): the four hums under "Fitting" come within 12 to 16 ms (RMS) of the strum's beats, and 6 cents of
   its tuning. Without following they are 56 to 110 ms off. A synthetic riff going round under a hum that speeds up, mixed by the
   app, has its strokes 5 ms (median) from the hum's beats, against 60. Nobody has listened to one.
+
+* Chords under a tune (2026-12-17): four synthetic hums, each over eight synthetic strums of four bars, both drifting, fitted, and
+  going round. All 144 bars get the chord strummed there, on the one, and no others. Steady players who start on the one, then.
+  Nobody has tried it with a real strum, whose chords and bar lines are themselves guesses.
 
 * Pulling into tune (2026-12-17): a synthetic hum with notes up to 24 cents out goes from a median of 20 cents off its notes to 15
   gently and 3 hard, where what is left of the 15 is its vibrato. Through the app's own worker and mixer, in Edge, its notes go from

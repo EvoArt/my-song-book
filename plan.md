@@ -141,6 +141,8 @@ agree about anything. These three come before what is left of M2, and in this or
 
 **C. Keeping what works**
 
+- [x] The chords of everything in a trial, as they sound there, and a strum's chords written out under a tune it is tried with
+      (0.14.0, not yet tried by a person)
 - [x] Keep an arrangement beside others, and say what a scrap is in it: verse, chorus, bridge. The same scrap may be
       the chorus in one and the bridge in another. Synced, and in song files (0.7.0, not yet tried by a person)
 - [x] Old ideas brought up again now and then: one a day at most, or when asked for, with any other idea to try it with
@@ -153,7 +155,8 @@ agree about anything. These three come before what is left of M2, and in this or
 - [x] The same for a trial: a scrap fitted to another keeps to its beat all the way, even if both drift (0.10.0, not yet
       heard by a person)
 - [x] Autotune: pull sung notes to the written ones, with strength and speed, keeping the voice's character
-- [ ] Two versions of one take side by side with different settings
+- [x] Two versions of one take side by side with different settings: what differs, and going from one to the other as they
+      play (0.14.0, not yet tried by a person)
 
 ### M4: beats and the mix
 

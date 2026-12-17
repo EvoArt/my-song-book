@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { renderLine } from '../core/dsp/synth'
-  import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
+  import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Id, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
   import { likely, readStrum } from '../core/music/chart'
   import { accompany, chartLines, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
@@ -19,6 +19,7 @@
   import ChordStrip from './ChordStrip.svelte'
   import NoteTools from './NoteTools.svelte'
   import Shapes from './Shapes.svelte'
+  import SideBySide from './SideBySide.svelte'
   import TapeDeck from './TapeDeck.svelte'
   import { attend } from './recall.svelte'
   import { attempt, book, save, title } from './store.svelte'
@@ -39,6 +40,11 @@
   let showSheet = $state(roomy)
   let editing = $state(roomy)
   let playing = $state<Source | null>(null)
+  /** The version being played, which may be the one beside the one in use. */
+  let side = $state<Id | null>(null)
+  /** Whether two versions are shown side by side, and which is wanted beside the one in use. */
+  let comparing = $state(false)
+  let wanted = $state<Id | null>(null)
   /** Where the thing playing has got to. */
   let heard: Playing | null = null
   let tick = $state<number | null>(null)
@@ -164,11 +170,45 @@
     })
   }
 
+  /** The others made from the same recording, so that a moment in one is the same moment in each. */
+  const others = $derived(scrap.versions.filter((v) => v.recordingId === recordingId && v.id !== versionId))
+  const against = $derived(others.find((v) => v.id === wanted) ?? others.at(-1))
+
+  /** Where what is playing has got to, as a moment of the recording, or of the page. */
+  const nowAt = () => (playing ? { what: playing, at: momentAt(moved, (heard?.position() ?? 0) * pace) } : null)
+
+  /** Plays one of two versions, from where the other has got to if that is playing. */
+  async function hearSide(v: Version) {
+    const was = resuming ?? nowAt()
+    if (was?.what !== 'take') return start('take', undefined, v)
+    if (side === v.id) {
+      // Also if it is still getting ready.
+      resuming = null
+      shifts++
+      starts++
+      preparing = false
+      return stop()
+    }
+    resuming = was
+    const mine = ++shifts
+    await start('take', was.at, v)
+    if (mine === shifts) resuming = null
+  }
+  /** The other one is the one to go on with, and this one is beside it then. */
+  function useOther() {
+    if (!against) return
+    const [from, to] = [versionId, against.id]
+    void change(() => {
+      scrap.activeVersionId = to
+      wanted = from
+    })
+  }
+
   /** Changes key, speed or timing without stopping: what was playing goes on from the same place, shifted. */
   async function shift(edits: Partial<Edits>) {
     // As a moment of the recording, or of the page, so the same place is found again. A quick second tap finds the first
     // still starting up again, and goes on from where that one would have.
-    const was = resuming ?? (playing ? { what: playing, at: momentAt(moved, (heard?.position() ?? 0) * speed) } : null)
+    const was = resuming ?? nowAt()
     resuming = was
     const mine = ++shifts
     await edit(edits)
@@ -180,6 +220,8 @@
   let shifts = 0
   /** How the sounds of what is playing are moved. */
   let moved: Warp = []
+  /** And how fast it goes. */
+  let pace = 1
   const speeds = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.33, 1.5, 1.75, 2]
   function faster(by: 1 | -1) {
     const i = speeds.findIndex((s) => s >= speed - 1e-9)
@@ -276,9 +318,10 @@
   let sounding = 0
   /**
    * `resume` is a moment of the recording, or of the page as written, to play again from after a change. It may be the very
-   * beginning. Without it, what is playing already is stopped.
+   * beginning. Without it, what is playing already is stopped. `of` is the version whose recording is heard. The page, and what
+   * is played from it, are always those of the one in use.
    */
-  const start = (what: Source, resume?: number) =>
+  const start = (what: Source, resume?: number, of = version) =>
     attempt(async () => {
       const again = playing === what && resume === undefined
       stop()
@@ -287,13 +330,17 @@
       const layers: Layer[] = []
       let place: (seconds: number) => number | null = () => null
       let warp: Warp = []
+      const { rate } = shiftOf(of.edits)
+      // At once, or a button pressed quickly again would not know what it is about.
+      side = of.id
 
       if (what !== 'tune') {
         preparing = true
-        const sound = await soundOfVersion(scrap.kind, version).finally(() => mine === starts && (preparing = false))
+        const sound = await soundOfVersion(scrap.kind, of).finally(() => mine === starts && (preparing = false))
         warp = sound.warp
-        layers.push({ ...sound, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), voice: scrap.kind === 'tune' })
-        if (written?.notes.length || strum) place = (s) => tickAt(beats, tempo, s * speed)
+        layers.push({ ...sound, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(of.edits), voice: scrap.kind === 'tune' })
+        // By the moment of the recording, as another version of it may be moved in time otherwise than the page in use.
+        if (reading && (written?.notes.length || strum)) place = (s) => tickAt(reading.beats, tempo, momentAt(warp, s * rate))
       }
       if (what === 'both' && written) {
         // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
@@ -330,6 +377,7 @@
       sounding = mine
       playing = what
       moved = warp
+      pace = rate
       attend(scrap.id)
       const now = await play(
         layers,
@@ -339,7 +387,7 @@
           tick = null
           heard = null
         },
-        heardAt(warp, resume ?? 0) / speed,
+        heardAt(warp, resume ?? 0) / rate,
       )
       if (mine !== sounding) return
       heard = now
@@ -421,6 +469,7 @@
     </select>
     {#if editing}
       <button onclick={duplicate} title="Another version of the same recording, to change separately">Duplicate</button>
+      {#if against}<button aria-pressed={comparing} onclick={() => (comparing = !comparing)} title="Compare it with another version of the same recording">Side by side</button>{/if}
       {#if scrap.versions.length > 1}
         <button class="quiet" onclick={() => change(() => removeVersion(scrap, version.id))} title="Its recording stays among your ideas">Remove</button>
       {/if}
@@ -428,7 +477,7 @@
   </div>
 
   <div class="player" class:with-words={linked && scrap.words.trim()}>
-    <TapeDeck label={version.name} active={playing !== null} compact>
+    <TapeDeck label={(playing === 'take' && scrap.versions.find((v) => v.id === side)?.name) || version.name} active={playing !== null} compact>
       <button class="primary" onclick={() => start('take')}>{playing === 'take' ? 'Stop' : 'Play recording'}</button>
       {#if sheet?.notes.length}
         <button onclick={() => start('tune')}>{playing === 'tune' ? 'Stop' : 'Play written tune'}</button>
@@ -464,6 +513,12 @@
     {/if}
   </div>
 
+  {#if editing && comparing && against}
+    <SideBySide
+      kind={scrap.kind} {version} {others} {against} key={songKey ?? null} sounding={playing === 'take' ? side : null}
+      onpick={(id) => (wanted = id)} onhear={hearSide} onuse={useOther}
+    />
+  {/if}
   {#if editing}
     <div class="settings" aria-label="Key, speed and timing">
       <div>

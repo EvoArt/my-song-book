@@ -2,9 +2,11 @@
   import { onMount, untrack } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import { ROLES } from '../core/arrangement'
-  import { activeVersion, type Id, type Scrap, type Version } from '../core/model'
+  import { activeVersion, type Chart, type Id, type Scrap, type Version } from '../core/model'
   import { keyName } from '../core/music/key'
   import { anyOther } from '../core/recall'
+  import { same } from '../core/same'
+  import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
   import { retuneOf, type Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, traitsOf, type Fit, type Piece, type Placed, type Traits } from '../core/trial'
   import { listenTo } from '../platform/listener'
@@ -57,6 +59,62 @@
   })
   const placed = $derived(layOut({ pieces, leadId: bench.now.leadId }, new Map([...sources].map(([id, s]) => [id, s.traits]))))
   const where = $derived(new Map(placed.map((p) => [p.piece.id, p])))
+
+  /** What is written out for each piece, if anything is. */
+  const papers = $derived.by(() => {
+    const out = new Map<Id, Paper>()
+    const known = new Map<Id, Paper | null>()
+    for (const p of pieces) {
+      const { id, edits } = takeOf(p)
+      const listening = heardOf(p)
+      if (typeof listening !== 'object') continue
+      const paper = known.has(id) ? known.get(id)! : paperOf(scrapOf(p.scrapId)!.kind, edits, listening)
+      known.set(id, paper)
+      if (paper) out.set(p.id, paper)
+    }
+    return out
+  })
+  const chartOf = (p: Piece): string[] => (where.has(p.id) && papers.has(p.id) ? linesOf(where.get(p.id)!, papers.get(p.id)!) : [])
+  /** Which bar of its chart is sounding. */
+  const barNow = (p: Piece): number | null => {
+    const laid = playing?.laid.find((x) => x.piece.id === p.id)
+    return laid && papers.has(p.id) ? barAt(laid, papers.get(p.id)!, at) : null
+  }
+  /** The tunes a strum plays with, each with the strum's chords as they would be written under it. */
+  const under = $derived(new Map(pieces.filter((p) => scrapOf(p.scrapId)!.kind === 'chords').map((p) => [
+    p.id,
+    besides(pieces, p.id).flatMap((tune) => {
+      const [a, b, page, chart] = [where.get(tune.id), where.get(p.id), papers.get(tune.id), papers.get(p.id)]
+      if (!a || !b || !page || !chart || scrapOf(tune.scrapId)!.kind !== 'tune') return []
+      const chords = chordsUnder(a, page, b, chart)
+      return chords.length ? [{ tune, chords, there: same(chords, page.chords) }] : []
+    }),
+  ])))
+
+  /** Chords put under tunes from here, latest last, and what each had before. Until the page is left. */
+  let puts = $state.raw<{ versionId: Id; from: string; before: Chart | undefined; after: Chart }[]>([])
+  /** The last put under the take a piece plays, unless its chords have been changed since. */
+  const putUnder = (p: Piece) => {
+    const { id, edits } = takeOf(p)
+    const last = puts.findLast((x) => x.versionId === id)
+    return last && same($state.snapshot(edits.chords), last.after) ? last : undefined
+  }
+  /** The one thing here that changes an idea, and so only for the button that says so. */
+  const putChords = (tune: Piece, chords: Chart['chords'], from: string) => attempt(async () => {
+    const [scrap, version, { beats, tempo }] = [scrapOf(tune.scrapId)!, takeOf(tune), papers.get(tune.id)!]
+    const after = { chords, beats, tempo }
+    puts = [...puts, { versionId: version.id, from, before: $state.snapshot(version.edits.chords) as Chart | undefined, after }]
+    version.edits = { ...version.edits, chords: after }
+    await save(scrap)
+  })
+  const putBack = (tune: Piece) => attempt(async () => {
+    const last = putUnder(tune)
+    if (!last) return
+    const version = takeOf(tune)
+    puts = puts.filter((x) => x !== last)
+    version.edits = { ...version.edits, chords: last.before }
+    await save(scrapOf(tune.scrapId)!)
+  })
   const total = $derived(lengthOf(placed))
   const listening = $derived(pieces.some((p) => heardOf(p) === undefined))
 
@@ -147,14 +205,7 @@
   const remove = (p: Piece) => change((b) => void (b.pieces = b.pieces.filter((x) => x.id !== p.id)))
 
   /** Whether there is something it plays with that says when to stop. */
-  const hasCompany = (p: Piece) => {
-    const at = pieces.indexOf(p)
-    let from = at
-    while (from > 0 && pieces[from].over) from--
-    let to = at + 1
-    while (pieces[to]?.over) to++
-    return pieces.slice(from, to).some((x) => x !== p && x.times !== AS_NEEDED)
-  }
+  const hasCompany = (p: Piece) => besides(pieces, p.id).some((x) => x.times !== AS_NEEDED)
   const goRound = (p: Piece) => set(p, { times: p.times !== 1 ? 1 : hasCompany(p) ? AS_NEEDED : 2 })
   const beatsOf = (n: number) => `${n} beat${n === 1 ? '' : 's'}`
 
@@ -289,7 +340,7 @@
   {:else}
     <p class="muted">
       Put two ideas side by side, or one on top of the other, and hear what happens. They need not be in the same key or at
-      the same speed. Nothing here changes the ideas themselves.
+      the same speed. The ideas themselves stay as they are, unless you write the chords of one under another.
     </p>
   {/if}
 
@@ -301,6 +352,8 @@
     {#each pieces as p, i (p.id)}
       {@const name = title(scrapOf(p.scrapId)!)}
       {@const laid = where.get(p.id)}
+      {@const chart = chartOf(p)}
+      {@const put = putUnder(p)}
       <li class="card" aria-label={name}>
         <div class="row">
           <a class="grow name" href="#/scrap/{p.scrapId}">{name}</a>
@@ -309,6 +362,18 @@
           <button class="quiet" aria-label="Take {name} away" onclick={() => remove(p)}>×</button>
         </div>
         <p class="small muted">{says(p)}</p>
+        {#if chart.length}
+          {@const now = barNow(p)}
+          <p class="chart" aria-label="Chords of {name} here, bar by bar">
+            {#each chart as bar, b (b)}<span class:now={b === now}>{bar}</span>{/each}
+          </p>
+        {/if}
+        {#if put}
+          <div class="row">
+            <p class="small muted grow" role="status">The chords of “{put.from}” are written under it now{put.before?.chords.length ? ', in place of the ones it had' : ''}.</p>
+            <button class="quiet" onclick={() => putBack(p)}>{put.before?.chords.length ? 'Put the old ones back' : 'Take them out again'}</button>
+          </div>
+        {/if}
         <div class="row">
           {#if i > 0}
             <button aria-pressed={!p.over} onclick={() => set(p, { over: false })}>After</button>
@@ -324,6 +389,14 @@
             {/if}
           {/if}
         </div>
+        {#each under.get(p.id) ?? [] as { tune, chords, there } (tune.id)}
+          {@const other = title(scrapOf(tune.scrapId)!)}
+          <div class="row">
+            <button disabled={there} title="As they fall here, to keep with the tune" onclick={() => putChords(tune, chords, name)}>
+              {there ? `Its chords are under “${other}”` : `Write its chords under “${other}”`}
+            </button>
+          </div>
+        {/each}
         <label class="role">
           <span class="small muted">Here it is the</span>
           <input class="field" aria-label="What {name} is here" placeholder="verse, chorus…" list="roles" value={p.role} onchange={(e) => set(p, { role: e.currentTarget.value.trim() })} />
@@ -479,6 +552,12 @@
   ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .name { color: inherit; font-weight: 600; overflow-wrap: anywhere; }
+  .chart { display: flex; flex-wrap: wrap; row-gap: 4px; margin-left: -10px; }
+  .chart span { padding: 0 10px; border-right: 1px solid var(--muted); font-weight: 600; }
+  .chart span:last-child { border-right: 0; }
+  .chart .now { border-radius: 3px; background: var(--accent); color: var(--on-accent); }
+  li .row p.grow { flex-basis: 12rem; }
+  li .row button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   summary { padding: 8px 0; color: var(--muted); cursor: pointer; }
   .nudges { display: grid; gap: 10px; }
   .nudges div, .nudges label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

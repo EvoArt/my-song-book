@@ -8,6 +8,8 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.14.0: the chords of a strum under a tune, and two versions of a take side by side, which finishes M3. Made on the branch
+  `side-by-side`, from 0.13.0, and released from `main`. The user asked for the next piece of work and its release.
 * 0.13.0: autotune (M3). The user asked for it on 2026-12-17, ahead of the rest of the list, and for the release.
 * 0.12.0: recording along, the last of M2. The user asked for the release.
 * 0.11.0: a strum becomes a chord chart, the largest thing that was left of M2. Made on the branch `strum-charts`, from 0.10.0,
@@ -329,15 +331,41 @@ Known and left alone:
 How it was checked: `npm test`, `npm run measure:tune`, `npm run measure:trial`, and `npm run e2e`, screenshots looked at. Sync was not
 changed, and the long random test of it was not run. Not tried: Android, and any human ear.
 
+## What 0.14.0 came to: chords under a tune, and side by side
+
+* Each scrap in a trial shows its chords bar by bar, named as they sound there, with the bar that is sounding lit. A tune shows the
+  ones chosen for it. One without any shows nothing.
+* A strum that plays on top of a tune, or under it, has a button "Write its chords under …". They are saved on the take of the tune
+  that the trial plays, as any chosen chords are. What was there before can be put back until the page is left.
+* "Side by side", under Edit, is there when another version uses the same recording, which "Duplicate" makes. It lists only what
+  differs. "Hear" on the other goes on from the same place. Changing a setting changes the version in use, and that is then the one
+  that plays. "Use …" swaps them.
+* `together.ts` and `compare.ts` have what can be tested without a browser.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* Chords are written where they are heard, also when nothing has been fitted. Each goes to the nearest beat.
+* They take the place of chords that were chosen before, rather than making another version of the take.
+* Only two versions at a time, and only of one recording. Two different takes have no moments in common. They can be tried together
+  on the Try page instead.
+
+Known and left alone:
+
+* A chord lasts until the next one, so the last one of a strum that stops early goes on to the end of the tune. "Go round" helps.
+* If the tune goes round as well, only its first time counts.
+* Changing the fit afterwards does not move chords already written. Writing them again does.
+* A trial plays the recordings only, so chords written under a tune are not heard there.
+
+How it was checked: `npm test`, `npm run check`, and `npm run e2e`, screenshots looked at. Sync was not changed, and the long random
+test of it was not run. Not tried: Android, a real strum under a real tune, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. Use the chords of a strum under a tune, and show both charts on the Try page. Small, and good for playing around.
-2. M4's first half: hits from a recording into kick, snare and hat, clustered within one take, then a step grid that can be played
+1. M4's first half: hits from a recording into kick, snare and hat, clustered within one take, then a step grid that can be played
    and changed. Beats are the one kind of scrap that nothing is written out for, and synthetic hits can test the structure.
-3. Two versions of a take side by side (M3).
-4. The mixer and exports (M4): WAV and MIDI first, as they can be checked by reading them back.
+2. The mixer and exports (M4): WAV and MIDI first, as they can be checked by reading them back.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, or to the odds in
 `harmony.ts`.
@@ -370,8 +398,8 @@ Notes and chords:
 1. How a voice pulled into tune sounds, gently and hard. The files from `npm run measure:tune` are a quick way to hear it on a real
    singer. Then how a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.13.0 on the phone is the first real test of the database upgrade with real songs.
-3. Whether the chords written for a real strum are the ones played.
+   update from 0.4.0 to 0.14.0 on the phone is the first real test of the database upgrade with real songs.
+3. Whether the chords written for a real strum are the ones played, and whether they land on the right bars when written under a tune.
 4. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 5. Whether sync works on the real phone with Syncthing.
 

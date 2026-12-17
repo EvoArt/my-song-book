@@ -65,6 +65,8 @@ Then open http://localhost:5173 in Chrome or Edge.
   like. *Try it with something* puts it beside any other idea, which is sometimes how songs start.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
   like. *Play with chords* plays your own recording over them.
+* If you strummed chords for a tune separately, try the two together with the strum *On top*, and press *Write its chords under*
+  the tune. They go where you hear them, and the ones that were there can be put back until you leave the page.
 * To put chords in yourself, tap a beat in the same place. Tap a chord to change it, move it or leave it out.
 * For a strum, choose *Strumming* when you file it, and start on the first beat of a bar. The chart is a guess: tap a chord to
   change it, with the likeliest others first in the list. *Play both* plays the written chords over your recording, to check
@@ -73,6 +75,8 @@ Then open http://localhost:5173 in Chrome or Edge.
   vibrato alone, and *Hard* sounds like a machine. If it sings a wrong note, correct that note in the music.
 * *Pull to the beat*, under *Edit*, moves each note or stroke of a recording towards a steady beat, as far as you like. Your
   recording itself stays as it is, and 0% plays it just as you made it.
+* To compare settings, press *Duplicate* under *Edit*, change the copy, then press *Side by side*. Go from one to the other while
+  it plays, and it carries on from the same place.
 * Under the music is a box for each chord, showing where the fingers go. Tap one to hear it. *Capo*, under *Edit*, shows what
   you would be playing with a capo on each fret, and which is easiest. The song stays in its key.
 
