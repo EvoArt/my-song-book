@@ -93,12 +93,12 @@ Still to do before calling it finished:
 - [x] A permanent way onto the phone: an APK, on the GitHub releases page
 - [ ] Check on the phone: clean sound, *Send song*, installing an update over the top
 
-Strums and beats can be recorded, filed, versioned and played in M1. They are not analysed yet.
+Strums and beats can be recorded, filed, versioned and played in M1. Strums are written out since 0.11.0, beats not yet.
 
 ### M2: chords, correcting notes, and phone to laptop without thinking
 
-- [ ] Strummed recording → chord chart, on its own beat map. Start from play-back's
-      `chordMatchScore` and sam's beat-synchronous Viterbi; add a bass-note term, as sam's `chords.py` does
+- [x] Strummed recording → chord chart, on its own beat map (0.11.0, not yet tried by a person). Bass notes that are not the
+      root, and sus chords, have no names yet
 - [x] Chord suggestions under a melody: several harmonisations, plain to adventurous, each playable to hear, and each
       chord changeable. The odds are written by hand, because sam's Chordonomicon data is CC BY-NC (built 2026-12-12,
       not yet heard by a person)

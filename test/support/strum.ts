@@ -19,6 +19,8 @@ export interface Strumming {
   lead?: number
   noise?: number
   seed?: number
+  /** How each chord is held. The app's own shapes, barred ones and ones above a capo too, are `strummed` in `shapes.ts`. */
+  held?: (root: number, quality: Quality) => number[]
 }
 
 /** Frets a chord near the nut may use. */
@@ -56,7 +58,7 @@ function voicing(root: number, quality: Quality): number[] {
 export const CAMPFIRE = [0, 1, 1.5, 2.5, 3, 3.5]
 
 export function strum(how: Strumming, sampleRate = 48000): Float32Array<ArrayBuffer> {
-  const { chords, beatsPerBar = 4, tempo, pattern, detune = 0.2, jitter = 0.012, drift = 0.04, lead = 0.5, noise = 0.003, seed = 1 } = how
+  const { chords, beatsPerBar = 4, tempo, pattern, detune = 0.2, jitter = 0.012, drift = 0.04, lead = 0.5, noise = 0.003, seed = 1, held = voicing } = how
   const random = mulberry(seed)
   const gauss = () => Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random())
   const beats = chords.length * beatsPerBar
@@ -69,7 +71,7 @@ export function strum(how: Strumming, sampleRate = 48000): Float32Array<ArrayBuf
     const at = timeOf(beat) + jitter * gauss()
     const until = (hits[i + 1] ? timeOf(hits[i + 1].beat) : end) + 0.03
     const up = beat % 1 !== 0
-    const strings = voicing(root, quality)
+    const strings = held(root, quality)
     const struck = up ? strings.slice(-4).reverse() : strings
     struck.forEach((midi, k) => {
       const from = Math.round((at + k * 0.008) * sampleRate)

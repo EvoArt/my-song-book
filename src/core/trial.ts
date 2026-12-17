@@ -6,10 +6,11 @@
  * nudged. None of it is written into a scrap.
  */
 
-import { PPQ, shiftOf, type BeatMark, type Edits, type HeardNote, type Id, type Key, type ScrapKind, type Shift } from './model'
+import { PPQ, shiftOf, type BeatMark, type Edits, type Id, type Key, type ScrapKind, type Shift } from './model'
+import { readStrum, strumRhythm } from './music/chart'
 import { heardAt, momentAt, pull, warpBy, type Warp } from './music/grid'
 import { pc, rankChroma, transposeKey } from './music/key'
-import { findRhythm, tickAt, timeAt } from './music/rhythm'
+import { tickAt, timeAt } from './music/rhythm'
 import { write, type Listening } from './transcribe'
 
 /** Which parts of a fit are on. */
@@ -104,24 +105,17 @@ export function traitsOf(kind: ScrapKind, edits: Edits, { heard, tuning, rough }
   }
   const { from, to, attacks, chroma } = rough
   const pitched = kind !== 'beat' && chroma.some((v) => v > 0)
-  const rhythm = attacks.length > 2 ? strumRhythm(attacks, to, edits) : null
+  // The chords say more about the key than the pitch classes do by themselves.
+  const strum = pitched ? readStrum(rough, edits) : null
+  const rhythm = strum ?? strumRhythm(rough, edits)
   const { beats, warp } = rhythm ? pull(rhythm.beats, rhythm.tempo, edits.grid) : { beats: [], warp: [] }
   return {
     warp, from: heardAt(warp, from), to: heardAt(warp, to),
     // A last strum lasts half a beat at least. If it is on the one, the bar it starts is part of the scrap.
     done: heardAt(warp, rhythm ? Math.min(to, attacks[attacks.length - 1] + 30 / rhythm.tempo) : to),
-    key: pitched ? transposeKey(edits.key ?? rankChroma(chroma)[0].key, own.semitones) : null,
+    key: pitched ? transposeKey(edits.key ?? (strum?.keys ?? rankChroma(chroma))[0].key, own.semitones) : null,
     tuning: rough.tuning, tempo: rhythm?.tempo ?? null, beats, beatsPerBar, own,
   }
-}
-
-/** The beat of a strum, found as a tune's is, from when it is struck. */
-function strumRhythm(attacks: number[], to: number, { beatsPerBar = 4, tempo, barShift = 0 }: Edits) {
-  const heard: HeardNote[] = attacks.map((start, i) => ({ start, end: attacks[i + 1] ?? to, pitch: 0, cents: 0, level: 1 }))
-  const rhythm = findRhythm(heard, { beatsPerBar, tempo })
-  // Strums leave out beats that tunes do not, which makes the bar line a poor guess. People start strumming on the one.
-  const first = rhythm.beats[0].tick - barShift * PPQ
-  return { ...rhythm, beats: rhythm.beats.map((b) => ({ ...b, tick: b.tick - first })) }
 }
 
 /** A piece with everything decided. Times are in seconds of the trial. */

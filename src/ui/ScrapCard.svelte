@@ -3,20 +3,22 @@
   import { renderLine } from '../core/dsp/synth'
   import { toFloat } from '../core/dsp/wav'
   import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Edits, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
-  import { accompany, chordName, endOf, type Chord } from '../core/music/chords'
+  import { likely, readStrum } from '../core/music/chart'
+  import { accompany, chartLines, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
   import { heardAt, momentAt, pull, type Warp } from '../core/music/grid'
-  import { placeChords } from '../core/music/harmony'
+  import { placeChords, transposeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
-  import { sheetFor, write, type Listening } from '../core/transcribe'
+  import { sheetFor, write, type Listening, type Sheet as Page } from '../core/transcribe'
   import { traitsOf } from '../core/trial'
   import { loadRecording } from '../platform/db'
   import { listenTo, warpOf } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
+  import ChordStrip from './ChordStrip.svelte'
   import NoteTools from './NoteTools.svelte'
   import Shapes from './Shapes.svelte'
   import TapeDeck from './TapeDeck.svelte'
@@ -57,8 +59,8 @@
     trying = null
   })
 
-  /** A strum is only listened to for its beat, and only once somebody wants it pulled there. */
-  const toHear = $derived(scrap.kind === 'tune' || !!version.edits.grid)
+  /** A beat is only listened to once somebody wants it pulled to a steady one. */
+  const toHear = $derived(scrap.kind !== 'beat' || !!version.edits.grid)
   $effect(() => {
     if (!toHear) return
     const id = recordingId
@@ -94,20 +96,29 @@
   const beatsPerBar = $derived(version.edits.beatsPerBar ?? 4)
   const capo = $derived(version.edits.capo ?? 0)
   const written = $derived(scrap.kind === 'tune' ? listening && write(listening, version.edits) : null)
+  const strum = $derived(scrap.kind === 'chords' ? listening && readStrum(listening.rough, version.edits) : null)
+  /** What both have: where the beats are, how fast, and the likeliest keys. */
+  const reading = $derived(written ?? strum)
   /** How far the recording is pulled to a steady beat, and where each beat is heard then. */
   const grid = $derived(version.edits.grid ?? 0)
-  const beats = $derived(written ? pull(written.beats, written.tempo, grid).beats : [])
+  const beats = $derived(reading ? pull(reading.beats, reading.tempo, grid).beats : [])
   const beatless = $derived(!!grid && !!listening && traitsOf(scrap.kind, version.edits, listening).tempo === null)
   /** Chords tied to the beat map they are written on now, so that a new reading can find their places again. */
   const chart = (chords: WrittenChord[], on: Pick<Tune, 'beats' | 'tempo'>) => ({ chords, beats: on.beats, tempo: on.tempo })
-  /** The chords the user chose, as sung. */
-  const chords = $derived(written && version.edits.chords ? placeChords(version.edits.chords, written) : [])
-  const sheet = $derived(
-    written && sheetFor(trying ? { ...version.edits, chords: chart(trying.chords, written) } : version.edits, written),
+  /** The chords the user chose, as sung, or for a strum the ones that were heard in it. */
+  const chords = $derived(reading && version.edits.chords ? placeChords(version.edits.chords, reading) : (strum?.chords ?? []))
+  /** The key as sung or played. */
+  const songKey = $derived(version.edits.key ?? reading?.keys[0].key)
+  const sheet = $derived<Page | null>(
+    written ? sheetFor(trying ? { ...version.edits, chords: chart(trying.chords, written) } : version.edits, written)
+    : strum && songKey ? { notes: [], chords: transposeChords(chords, transpose), key: transposeKey(songKey, transpose), moved: transpose }
+    : null,
   )
-  const tempo = $derived(written?.tempo ?? 100)
+  const tempo = $derived(reading?.tempo ?? 100)
+  /** Where the music is over. */
+  const end = $derived(Math.max(strum?.end ?? 0, endOf(written?.notes ?? [], sheet?.chords)))
   const tex = $derived(
-    sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo: tempo * speed, beatsPerBar, chords: sheet.chords, capo }),
+    written && sheet && toAlphaTex(sheet.notes, { title: title(scrap), key: sheet.key, tempo: tempo * speed, beatsPerBar, chords: sheet.chords, capo }),
   )
   /** Each place for a capo, and what the hands would be playing there. */
   const capos = $derived.by(() => {
@@ -123,8 +134,8 @@
   })
   /** The likeliest few, always including the one in use. */
   const keys = $derived.by(() => {
-    if (!written || !sheet) return []
-    const list = written.keys.slice(0, 5).map((k) => transposeKey(k.key, transpose))
+    if (!reading || !sheet) return []
+    const list = reading.keys.slice(0, 5).map((k) => transposeKey(k.key, transpose))
     return list.some((k) => keyName(k) === keyName(sheet.key)) ? list : [sheet.key, ...list]
   })
   const octaves = $derived(sheet ? (sheet.moved - transpose) / 12 : 0)
@@ -178,7 +189,9 @@
 
   const tune = $derived<Tune | null>(written && { notes: written.notes, beats: written.beats, tempo: written.tempo })
   const note = $derived(chosen === null ? null : (sheet?.notes[chosen] ?? null))
-  const slower = $derived(version.edits.tune ? fix.scaleTempo(version.edits.tune, 0.5) : null)
+  /** A strum may have one too, from when it was called a tune, but has no use for it. */
+  const corrected = $derived(scrap.kind === 'tune' ? version.edits.tune : undefined)
+  const slower = $derived(corrected ? fix.scaleTempo(corrected, 0.5) : null)
 
   /** Takes a corrected tune as the one to use from now on, and lets the chosen note be heard. */
   async function correct(next: Tune | null, select = chosen) {
@@ -200,7 +213,7 @@
   }
 
   /** One strum of a chord, given as it sounds. */
-  const strum = (chord: Chord) =>
+  const strumOne = (chord: Chord) =>
     void attempt(async () => {
       const notes = accompany([{ tick: 0, root: chord.root, quality: chord.quality }], 2 * PPQ, 4, (t) => (0.75 * t) / PPQ, capo)
       await play([{ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.7 }], () => {})
@@ -212,18 +225,18 @@
     trying = { name, chords }
     if (!again) void start('tune')
   }
-  const useChords = (next: WrittenChord[]) => written && edit({ chords: next.length ? chart(next, written) : undefined })
+  // A strum with every chord left out has none. Without a chart of its own it would have the ones that were heard.
+  const useChords = (next: WrittenChord[]) => reading && edit({ chords: next.length || strum ? chart(next, reading) : undefined })
 
   // Once a tune has been corrected these work on the corrected notes rather than asking for a new reading.
   // The chords keep their old beat map, and so move with the music.
   const reread = (next: Tune | null) => next && edit({ tune: next })
   function changeTempo(by: 2 | 0.5) {
-    if (!written) return
-    if (version.edits.tune) void reread(fix.scaleTempo(version.edits.tune, by))
-    else void edit({ tempo: written.tempo * by })
+    if (corrected) void reread(fix.scaleTempo(corrected, by))
+    else void edit({ tempo: tempo * by })
   }
   function moveBarLine(by: number) {
-    if (version.edits.tune) void reread(fix.shiftBar(version.edits.tune, by, beatsPerBar))
+    if (corrected) void reread(fix.shiftBar(corrected, by, beatsPerBar))
     else void edit({ barShift: (version.edits.barShift ?? 0) + by })
   }
 
@@ -274,7 +287,7 @@
         const r = await loadRecording(recordingId)
         if (!r) throw new Error('This recording is not on this device. If it was made on another one, it may still be on its way.')
         layers.push({ samples: toFloat(r.pcm), sampleRate: r.sampleRate, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(version.edits), warp, voice: scrap.kind === 'tune' })
-        if (written?.notes.length) place = (s) => tickAt(beats, written.tempo, s * speed)
+        if (written?.notes.length || strum) place = (s) => tickAt(beats, tempo, s * speed)
       }
       if (what === 'both' && written) {
         // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
@@ -285,22 +298,23 @@
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100, gain: 0.6 })
       }
-      if (what === 'chords' && written && sheet) {
-        // Under the voice: at the tuning and timing it was sung with, shifted as the voice is.
-        const under = accompany(sheet.chords, endOf(written.notes, sheet.chords), beatsPerBar, (t) => timeAt(beats, written.tempo, t) / speed, capo)
-          .map((n) => ({ ...n, midi: n.midi + written.tuning / 100 }))
+      if (what === 'chords' && listening && sheet) {
+        // Under the voice or the guitar: at the tuning and timing it has, shifted as it is.
+        const tuning = strum ? listening.rough.tuning : listening.tuning
+        const under = accompany(sheet.chords, end, beatsPerBar, (t) => timeAt(beats, tempo, t) / speed, capo)
+          .map((n) => ({ ...n, midi: n.midi + tuning / 100 }))
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
       }
       if (what === 'tune' && sheet) {
         const seconds = (ticks: number) => (ticks * 60) / (tempo * speed * PPQ)
-        const first = Math.min(sheet.notes[0]?.tick ?? 0, sheet.chords[0]?.tick ?? Infinity)
+        const first = Math.min(sheet.notes[0]?.tick ?? end, sheet.chords[0]?.tick ?? end)
         const notes = sheet.notes.map((n) => ({
           start: seconds(n.tick - first),
           end: seconds(n.tick - first + n.length),
           midi: n.pitch,
         }))
         layers.push({ samples: renderLine(notes, 44100), sampleRate: 44100 })
-        const under = accompany(sheet.chords, endOf(sheet.notes, sheet.chords), beatsPerBar, (t) => seconds(t - first), capo)
+        const under = accompany(sheet.chords, end, beatsPerBar, (t) => seconds(t - first), capo)
         layers.push({ samples: renderLine(under, 44100), sampleRate: 44100, gain: 0.7 })
         place = (s) => first + (s * tempo * speed * PPQ) / 60
       }
@@ -332,6 +346,48 @@
       follow()
     })
 </script>
+
+{#snippet howRead(sheet: Page)}
+  {#if editing}
+    <div class="settings" aria-label="How it is read">
+      <div>
+        <span>Key</span>
+        <select aria-label="Key" value={keyName(sheet.key)} onchange={(e) => chooseKey(e.currentTarget.value)}>
+          {#each keys as k (keyName(k))}<option>{keyName(k)}</option>{/each}
+        </select>
+      </div>
+      {#if written}
+        <div>
+          <span>Octave</span>
+          <button aria-label="Down an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) - 1 })}>−</button>
+          <button aria-label="Up an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) + 1 })}>+</button>
+        </div>
+      {/if}
+      <div>
+        <span>Capo</span>
+        <select aria-label="Capo" value={capo} onchange={(e) => edit({ capo: Number(e.currentTarget.value) || undefined })}>
+          {#each capos as says, fret (fret)}<option value={fret}>{says}</option>{/each}
+        </select>
+      </div>
+      <div>
+        <span>Beats in a bar</span>
+        {#each [3, 4] as n (n)}
+          <button aria-pressed={beatsPerBar === n} onclick={() => edit({ beatsPerBar: n === 4 ? undefined : n })}>{n}</button>
+        {/each}
+      </div>
+      <div>
+        <span>Heard at {Math.round(tempo)} bpm{speed !== 1 ? `, played at ${Math.round(tempo * speed)}` : ''}</span>
+        <button onclick={() => changeTempo(0.5)} disabled={tempo < 60 || (!!corrected && !slower)}>Half</button>
+        <button onclick={() => changeTempo(2)} disabled={tempo > 160}>Double</button>
+      </div>
+      <div>
+        <span>Bar line</span>
+        <button aria-label="Start a beat earlier in the bar" onclick={() => moveBarLine(-1)}>←</button>
+        <button aria-label="Start a beat later in the bar" onclick={() => moveBarLine(1)}>→</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
 
 <section class="card" aria-label={title(scrap)}>
   <div class="row version-row">
@@ -377,6 +433,16 @@
         {#if editing}
           <button aria-pressed={showChords} onclick={() => { showChords = !showChords; trying = null }}>Chords</button>
         {/if}
+      {:else if strum && sheet}
+        {#if sheet.chords.length}
+          <button onclick={() => start('tune')} title="Only the chords that are written down">{playing === 'tune' ? 'Stop' : 'Play written chords'}</button>
+          {#if editing}
+            <button onclick={() => start('chords')} title="Both together, in the tuning you played in, to check the chords">
+              {playing === 'chords' ? 'Stop' : 'Play both'}
+            </button>
+          {/if}
+        {/if}
+        <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Chords</button>
       {/if}
       <button aria-pressed={editing} onclick={() => (editing = !editing)}>Edit</button>
     </TapeDeck>
@@ -416,13 +482,39 @@
     </div>
   {/if}
 
-  {#if scrap.kind !== 'tune'}
-    <p class="muted small">
-      {scrap.kind === 'chords' ? 'Chords are not written out yet.' : 'Beats are not turned into drums yet.'}
-      The recording is kept and can be played.
-    </p>
+  {#if scrap.kind === 'beat'}
+    <p class="muted small">Beats are not turned into drums yet. The recording is kept and can be played.</p>
   {:else if problem}
     <p class="warn" role="alert">This take could not be read: {problem}</p>
+  {:else if scrap.kind === 'chords'}
+    {#if !listening}
+      <p class="muted">Listening for the chords…</p>
+    {:else if !strum || !sheet || !songKey}
+      <p class="muted">No chords are written out, as this take has too few strokes in it to find a beat. It is kept and can be played.</p>
+    {:else}
+      {@render howRead(sheet)}
+      {#if !sheet.chords.length}
+        <p class="muted">{version.edits.chords ? 'Every chord has been left out.' : 'No chords could be made out in this take.'}</p>
+      {/if}
+      {#if showSheet}
+        <section class="music" aria-label="Chords">
+          <ChordStrip
+            {chords} {songKey} {transpose} {beatsPerBar} end={strum.end} {tick} onuse={useChords} onstrum={strumOne}
+            options={(chords, i) => likely(listening!.rough, strum!, chords, i, songKey!)}
+          />
+          <div class="row">
+            <p class="small muted grow tip">{version.edits.chords ? 'Your chords.' : 'As heard: a guess until you change it.'}</p>
+            <button class="quiet" onclick={undo} disabled={!history.length}>Undo</button>
+            {#if version.edits.chords}<button class="quiet" onclick={() => edit({ chords: undefined })}>Back to what was heard</button>{/if}
+          </div>
+        </section>
+        {#if sheet.chords.length}<Shapes chords={sheet.chords} key={sheet.key} {capo} onstrum={strumOne} />{/if}
+      {:else if sheet.chords.length}
+        <p class="chart" aria-label="Chords, bar by bar">
+          {#each chartLines(sheet.chords, sheet.key, beatsPerBar, end) as bar}<span>{bar}</span>{/each}
+        </p>
+      {/if}
+    {/if}
   {:else if !written || !sheet || !tex}
     <p class="muted">Listening for the tune…</p>
   {:else if !sheet.notes.length && version.edits.tune}
@@ -434,43 +526,7 @@
   {:else if !sheet.notes.length}
     <p class="warn">No tune could be made out in this take. It may be very quiet, or have several notes sounding at once.</p>
   {:else}
-    {#if editing}
-      <div class="settings">
-        <div>
-          <span>Key</span>
-          <select aria-label="Key" value={keyName(sheet.key)} onchange={(e) => chooseKey(e.currentTarget.value)}>
-            {#each keys as k (keyName(k))}<option>{keyName(k)}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <span>Octave</span>
-          <button aria-label="Down an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) - 1 })}>−</button>
-          <button aria-label="Up an octave" onclick={() => edit({ octave: (version.edits.octave ?? 0) + 1 })}>+</button>
-        </div>
-        <div>
-          <span>Capo</span>
-          <select aria-label="Capo" value={capo} onchange={(e) => edit({ capo: Number(e.currentTarget.value) || undefined })}>
-            {#each capos as says, fret (fret)}<option value={fret}>{says}</option>{/each}
-          </select>
-        </div>
-        <div>
-          <span>Beats in a bar</span>
-          {#each [3, 4] as n (n)}
-            <button aria-pressed={beatsPerBar === n} onclick={() => edit({ beatsPerBar: n === 4 ? undefined : n })}>{n}</button>
-          {/each}
-        </div>
-        <div>
-          <span>Heard at {Math.round(written.tempo)} bpm{speed !== 1 ? `, played at ${Math.round(written.tempo * speed)}` : ''}</span>
-          <button onclick={() => changeTempo(0.5)} disabled={written.tempo < 60 || (!!version.edits.tune && !slower)}>Half</button>
-          <button onclick={() => changeTempo(2)} disabled={written.tempo > 160}>Double</button>
-        </div>
-        <div>
-          <span>Bar line</span>
-          <button aria-label="Start a beat earlier in the bar" onclick={() => moveBarLine(-1)}>←</button>
-          <button aria-label="Start a beat later in the bar" onclick={() => moveBarLine(1)}>→</button>
-        </div>
-      </div>
-    {/if}
+    {@render howRead(sheet)}
     {#if showSheet}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="music" onkeydown={onkey}>
@@ -491,7 +547,7 @@
         </div>
       {/if}
       </div>
-      {#if sheet.chords.length}<Shapes chords={sheet.chords} key={sheet.key} {capo} onstrum={strum} />{/if}
+      {#if sheet.chords.length}<Shapes chords={sheet.chords} key={sheet.key} {capo} onstrum={strumOne} />{/if}
       <p class="muted small">
         {sheet.notes.length} notes{version.edits.tune ? ', corrected by hand' : ''}.
         {#if Math.abs(written.tuning) < 8}
@@ -506,8 +562,8 @@
     {/if}
     {#if editing && showChords && tune}
       <ChordPanel
-        {tune} songKey={version.edits.key ?? written.keys[0].key} {transpose} {beatsPerBar}
-        chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords} onstrum={strum} onundo={history.length ? undo : undefined}
+        {tune} songKey={songKey!} {transpose} {beatsPerBar}
+        chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords} onstrum={strumOne} onundo={history.length ? undo : undefined}
       />
     {/if}
   {/if}
@@ -526,6 +582,10 @@
   }
   .music { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .tip { flex-basis: 10rem; }
+  .chart { display: flex; flex-wrap: wrap; row-gap: 4px; }
+  .chart span { padding: 0 10px; border-right: 1px solid var(--muted); font-weight: 600; }
+  .chart span:first-child { padding-left: 0; }
+  .chart span:last-child { border-right: 0; }
   .settings p { flex-basis: 100%; margin: 0; }
   /* The tune's own settings carry on the same band. */
   .settings:has(+ .settings) { border-bottom: 0; padding-bottom: 0; }

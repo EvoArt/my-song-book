@@ -1,10 +1,12 @@
-# Handover, 2026-12-16
+# Handover, 2026-12-17
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
 
 ## Where things are
 
+* 0.11.0: a strum becomes a chord chart, the largest thing that was left of M2. Made on the branch `strum-charts`, from 0.10.0,
+  and released from `main`. The user asked for the release.
 * 0.10.0: recordings can be pulled to the beat, and a fitted scrap follows the other's beat. The first item of M3. Made on the
   branch `gridding`, from 0.9.0, and released from `main`. The user asked for the release.
 * 0.9.0: chords put in by hand, chord shapes and a capo. Everything in M2 that needs no real recording is now done, except recording along.
@@ -113,8 +115,7 @@ tries two scraps together on a 360px screen and listens to the speakers. Not tri
 
 ## Known and left alone, from B
 
-* The key of a strum is sometimes a neighbour of the right one, a fifth away. There is nowhere to correct the key or tempo
-  of a strum, as its card has no such controls. In a trial it can be nudged.
+* The key of a strum is sometimes a neighbour of the right one, a fifth away. Since 0.11.0 it can be corrected on its card.
 * A loose take is heard as a tune until the user says what it is, so a strum not filed yet fits badly.
 * The first play of a trial waits for the shifting: 3.4 s for 55 s of sound on the laptop. Not known for a phone.
 
@@ -214,7 +215,8 @@ Decided without asking, and easy to change if the user disagrees:
 Known and left alone:
 
 * It is only as good as the reading of the rhythm. A note read in the wrong place is moved to the wrong place, and an attack
-  that was not there is a pin like any other. Correcting the tune by hand corrects the pull too. For a strum there is no such way.
+  that was not there is a pin like any other. Correcting the tune by hand corrects the pull too. For a strum there is only
+  Half and Double.
 * Triplets and swing are pulled to sixteenths.
 * A scrap follows what it is put on top of, or comes after. If the user fits the others to the second in a stack, the first does
   not follow it.
@@ -223,14 +225,49 @@ Known and left alone:
 How it was checked: `npm test`, with `SEEDS=4000` for sync, `npm run measure:shift`, `npm run measure:trial`, and `npm run e2e`,
 screenshots looked at. Not tried: Android, and any human ear.
 
+## What 0.11.0 came to: the chords of a strum
+
+* `roughly` now also gives `ringing`: pitch classes every 0.1 s, and the same for the lowest octave, E to E flat.
+  `LISTENING_VERSION` is 3, so every recording is listened to once more, when it is next needed.
+* `readStrum` in `chart.ts` gives the beat, the key and a chord for each beat. It tries all 24 keys and takes the one under
+  which the chords make the most sense, which is also the key a trial fits to. If the user sets the key, the chords are chosen
+  again by that one.
+* It chooses from major, minor, dim, 7, m7 and maj7. It has no names for sus4, power chords or a bass note that is not the root.
+* A strum's card has the controls a tune's has: key, capo, beats in a bar, half and double, bar line. "Chords" shows a box for
+  each beat, with the shapes. "Play both" is the recording with the written chords strummed over it.
+* `ChordStrip.svelte` is the boxes, taken out of `ChordPanel` and used for both. On a small screen, what changes a chord stays
+  at the bottom while one is chosen.
+* Sync and song files carry a changed chart as part of the version, as they did for tunes. Versions before 0.11.0 keep it on a
+  strum and do not show it.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The chart is shown as a guess and is not stored. It may come out differently after an update, until the user changes a chord
+  in it. From then on all of it is theirs.
+* The bar line goes where the first stroke is. Someone who starts with an upstroke has to move it.
+* On a phone the chart is there at once, bar by bar in a line, as it is small. The boxes come with "Chords".
+
+Known and left alone:
+
+* A major chord borrowed into the key is sometimes read as the key's own minor one: E in C major as Em.
+* The boxes are beats, so a chord that changes between beats goes to one of them.
+* A single chord left ringing can be heard as several strokes. It is then a chart of that one chord, at a made-up tempo.
+* A strum not filed yet is still heard as a tune, until the user says what it is.
+* The chords of a strum cannot yet be put under a tune it is tried with.
+
+How it was checked: `npm test`, `npm run measure:strum`, `measure:trial` and `measure:shift`, and `npm run e2e`, which now
+records a synthetic strum, and changes, plays, transposes and reloads its chart. Screenshots looked at. Sync was not changed,
+and the long random test of it was not run. Not tried: Android, a real strum into a phone, and any human ear.
+
 ## Next
 
-1. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`, now with
-   takes pulled to the beat beside the originals. Better still, two
-   real ideas of their own on the Try page. How natural a shifted voice or guitar sounds is the biggest unknown.
-2. What is left of M2. A strum becoming a chord chart is the largest (see below), and needs a real strum first.
-3. Without one: recording along to a click or another scrap (M2), though its latency has to be measured on the user's own
-   devices; or autotune (M3), which can use `heard` and the written notes, but is the one most in need of a listener.
+1. Have the user strum something and look at the chart. If it is bad, a song file of it is worth more than any tuning on sam's
+   song.
+2. Have the user listen: `npm run measure:shift` and `measure:trial` write WAVs to `.shift/` and `.trial/`, with takes pulled to
+   the beat beside the originals. How natural a shifted voice or guitar sounds is still the biggest unknown.
+3. Without the user: recording along to a click or another scrap, which is all that is left of M2, though its latency has to be
+   measured on their own devices; or autotune (M3), which can use `heard` and the written notes, but needs a listener most.
+4. Smaller, and good for playing around: use the chords of a strum under a tune, or show both charts on the Try page.
 
 ## Known and left alone
 
@@ -252,28 +289,14 @@ Notes and chords:
 * `octaveToFit` looks at the whole tune. Moving one note off the end of the neck moves everything by an octave.
 * The note tools cover about a third of a phone screen.
 
-## Later: a strummed recording becomes a chord chart
-
-Wanted, and next, now that A to C are done. Start with a real strum recording of the user's.
-
-* Read play-back's `lib/dsp/chroma.dart` (`chordMatchScore`, `bestChordMatch`) and sam's `analysis/chords.py`. Both are on
-  the author's machine only.
-* `strum.ts` already gives a strum's attacks, and the pitch classes of the whole take. `strumRhythm` in `trial.ts` gives the
-  beat. A chart needs the pitch classes beat by beat instead, which depend only on the audio and so belong in `listen`.
-  Choosing chords depends on the key, so it belongs in `write`.
-* `realGuitar` in `tools/sam.mjs` is a real strummed guitar to measure with, and sam has its chords.
-* Save the chart in `edits.chords`, as suggestions are, and let a corrected one win over the analysis.
-* Test with wide six-string voicings, which broke play-back. `strummed` in `shapes.ts` gives barre chords and, with a capo, ones
-  higher up. The strums in `test/support/strum.ts` are all near the nut.
-* The strip in `ChordPanel` needs a tune. For a chart of a strum it would need only the beat map.
-
 ## Waiting on the user
 
 1. How a shifted voice sounds, how one pulled to the beat sounds, and whether two fitted ideas sound together.
 2. How real hums came out, and whether the Android app records cleanly, sends a song, and updates over the top. An
-   update from 0.4.0 to 0.10.0 on the phone is the first real test of the database upgrade with real songs.
-3. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
-4. Whether sync works on the real phone with Syncthing.
+   update from 0.4.0 to 0.11.0 on the phone is the first real test of the database upgrade with real songs.
+3. Whether the chords written for a real strum are the ones played.
+4. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
+5. Whether sync works on the real phone with Syncthing.
 
 ## Small traps
 

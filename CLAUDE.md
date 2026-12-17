@@ -29,7 +29,7 @@ npm run apk       # builds the Android app into dist-apk/
 npm run phone     # builds, then opens the browser version on a phone plugged in by USB
 npm run measure        # how often synthetic tunes come back exactly right
 npm run measure:voice  # agreement with sam's analysis of a real vocal stem
-npm run measure:strum  # key and tempo of synthetic strums, and of a real guitar stem from sam
+npm run measure:strum  # key, tempo and chords of synthetic strums, and of a real guitar stem from sam
 npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen to in .shift/
 npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
 ```
@@ -48,6 +48,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/legacy.ts` | Songs as 0.4.0 kept them, with parts inside, and how they become scraps |
 | `src/core/dsp/` | Pitch track, note segmentation, resampling, WAV |
 | `src/core/music/` | Key, rhythm (beat map), corrections, chords and suggesting them, chord shapes and the capo, tab fingering, notation (alphaTex) |
+| `src/core/music/chart.ts` | The chords of a strum: its beat, then a chord for each, under the key that makes most sense of them |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
@@ -154,6 +155,11 @@ happens in the recording, use `timeAt(beats, tempo, tick)`.
 were placed on, as sung, before transposing. `placeChords` finds where they fall when the tune is read at another speed
 or from another bar line. So a new reading must leave that map alone, and a correction to a note must save the chords
 again on the corrected tune's map, or they would follow the note.
+
+**A strum's chart is worked out each time, until the user changes it.** `readStrum` is in `write`'s quick half and works from
+`rough.ringing`, as the chords depend on the key, the tempo and the bar line. `edits.chords` is absent until the user changes
+one, and then holds the whole chart and wins. An empty chart there means every chord was left out, which is not the same as
+absent. For a tune there is no such difference.
 
 **The odds in `harmony.ts` are opinions.** They are written by hand. Do not replace them with Chordonomicon's, which
 are CC BY-NC, while this repository is public. Change them because of how something sounded to a person.
@@ -263,8 +269,15 @@ estimate once and silently emptied about half of all takes.
   fingers at most. The list was looked over against the usual charts by Claude, not by a guitarist. Nobody has played from them.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
-  key came out as C, which is right, for 8 and as F, its neighbour, for 7. One of the thresholds was chosen on that same
+  key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same
   song. Where the bar starts is assumed, not heard: the first stroke is taken to be on the one.
+
+* Chords of a strum (0.11.0, 2026-12-17): on synthetic strums, told the tempo, 95 to 97% of beats get the right chord, and 99%
+  leaving out sevenths, near the nut, in the shapes people play and with a capo. On 180 s of one real guitar, separated from
+  a song, the chord is the same as sam's 81% of the time, leaving out sevenths and bass notes. An E in C major was read as E
+  minor. The key was right for 8 stretches of 20 s in 10, and a fifth away for the other 2. The weights were chosen on that
+  same song and on strums like those, so expect less elsewhere. Sam is another program, partly told the chords. No strum by
+  the user has been tried.
 
 * Synthetic hums (30 cents sharp, vibrato, scoops, 18 ms of jitter, 8% tempo drift): every pitch, rhythm and key
   right, except that tunes of nearly all crotchets at 140 bpm are read at half speed. That is a true ambiguity,

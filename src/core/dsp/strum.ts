@@ -1,6 +1,7 @@
 /**
  * A rough ear for anything, strums and taps included: when it starts and stops, when it is struck, and how much of each
- * pitch class is in it. Enough to fit one scrap to another by key and beat. It is not a chord chart.
+ * pitch class is in it, over the whole and from moment to moment. Enough to fit one scrap to another by key and beat, and
+ * for `chart.ts` to say which chords were strummed.
  */
 
 import { decimate, fft, HOP_SECONDS, hzToMidi } from './pitch'
@@ -15,13 +16,25 @@ export interface Rough {
   chroma: number[]
   /** Cents from A = 440, judged from everything that rings. */
   tuning: number
+  ringing: Ringing
+}
+
+/** What rings from moment to moment: one frame each `CHROMA_HOP`, the first heard around `from`. */
+export interface Ringing {
+  from: number
+  /** Twelve for each frame, C first. They add up to 1, or are all 0 where it is quiet. */
+  chroma: Float32Array
+  /** The same for the lowest notes only, where the root of a chord usually is. */
+  bass: Float32Array
 }
 
 /** Long enough to tell a low E from the F above it, near enough, when the place of each peak is interpolated. */
 const CHROMA_SECONDS = 0.34
-const CHROMA_HOP = 0.1
+export const CHROMA_HOP = 0.1
 const LOWEST = 75
 const HIGHEST = 1300
+/** The octave from the lowest string up, E to the E flat above, so that every note is in it once. */
+const BASS_TOP = 160
 
 const FLUX_SECONDS = 0.023
 /** Bands for hearing attacks, each about a third of an octave. A ringing chord hides a new strum in some, not in all. */
@@ -120,12 +133,15 @@ function findStrikes(x: Float32Array, sr: number, from: number, to: number): num
 }
 
 /** Pitch classes and tuning, from the peaks of long spectra. */
-function colours(x: Float32Array, sr: number, from: number, to: number): { chroma: number[]; tuning: number } {
+function colours(x: Float32Array, sr: number, from: number, to: number): Pick<Rough, 'chroma' | 'tuning' | 'ringing'> {
   const size = Math.round(CHROMA_SECONDS * sr)
   const N = powerOfTwo(size)
   const [re, im] = [new Float64Array(N), new Float64Array(N)]
-  const peaks: { midi: number; weight: number }[] = []
-  for (let t = from + CHROMA_SECONDS / 2; t < Math.max(to, from + CHROMA_SECONDS); t += CHROMA_HOP) {
+  const peaks: { midi: number; weight: number; size: number; frame: number }[] = []
+  const first = from + CHROMA_SECONDS / 2
+  let frames = 0
+  for (let t = first; t < Math.max(to, from + CHROMA_SECONDS); t = first + frames * CHROMA_HOP) {
+    const frame = frames++
     spectrum(x, Math.round(t * sr), size, re, im)
     const [low, high] = [Math.ceil((LOWEST * N) / sr), Math.floor((HIGHEST * N) / sr)]
     let loudest = 0
@@ -143,7 +159,7 @@ function colours(x: Float32Array, sr: number, from: number, to: number): { chrom
       // minor chord into a major one. A peak with something that explains it below counts for less.
       const explained = [3, 5, 6].some((h) => here.some((q) => q.size > p.size * 0.5 && Math.abs(q.hz * h - p.hz) < p.hz * 0.012))
       // A square root, so that one booming string does not count for more than the rest of the chord.
-      peaks.push({ midi: hzToMidi(p.hz), weight: Math.sqrt(p.size / loudest) * (explained ? 0.3 : 1) })
+      peaks.push({ midi: hzToMidi(p.hz), weight: Math.sqrt(p.size / loudest) * (explained ? 0.3 : 1), size: p.size, frame })
     }
   }
   let c = 0
@@ -154,11 +170,26 @@ function colours(x: Float32Array, sr: number, from: number, to: number): { chrom
   }
   const tuning = c || s ? Math.atan2(s, c) / (2 * Math.PI) : 0
   const chroma = new Array<number>(12).fill(0)
+  const ringing = { from: first, chroma: new Float32Array(12 * frames), bass: new Float32Array(12 * frames) }
+  const lowest = hzToMidi(BASS_TOP)
   for (const p of peaks) {
     const near = p.midi - tuning
     const note = Math.round(near)
-    chroma[((note % 12) + 12) % 12] += p.weight * Math.max(0, 1 - 2 * Math.abs(near - note))
+    const at = ((note % 12) + 12) % 12
+    const weight = p.weight * Math.max(0, 1 - 2 * Math.abs(near - note))
+    chroma[at] += weight
+    ringing.chroma[12 * p.frame + at] += weight
+    // Here the loudest should win, so by size. The note above the root must not count for as much as the root.
+    if (p.midi < lowest) ringing.bass[12 * p.frame + at] += p.size
   }
-  const total = chroma.reduce((a, b) => a + b, 0)
-  return { chroma: total ? chroma.map((v) => v / total) : chroma, tuning: Math.round(tuning * 100) }
+  for (const all of [ringing.chroma, ringing.bass]) for (let i = 0; i < all.length; i += 12) share(all.subarray(i, i + 12))
+  share(chroma)
+  return { chroma, tuning: Math.round(tuning * 100), ringing }
+}
+
+/** Makes them add up to 1, unless there is nothing. */
+function share(x: number[] | Float32Array): void {
+  let total = 0
+  for (const v of x) total += v
+  if (total) for (let i = 0; i < x.length; i++) x[i] /= total
 }

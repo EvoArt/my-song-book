@@ -107,19 +107,20 @@ describe('chords put in by hand', () => {
   const home: WrittenChord = { tick: 0, root: 0, quality: 'major' }
   const notes = written([[60, 4], [65, 2], [69, 2]])
   const end = endOf(notes)
+  const fits = (over: WrittenNote[]) => (chords: WrittenChord[], i: number) => alternatives(over, chords, i, C)
 
   test('a new one goes in its place, fits the notes, and is not one of its neighbours', () => {
-    const next = addChord(notes, [home, G7], 6 * PPQ, C)
+    const next = addChord([home, G7], 6 * PPQ, fits(notes))
     expect(next.map((c) => c.tick / PPQ)).toEqual([0, 4, 6])
     expect(TONES[next[2].quality].map((t) => pc(next[2].root + t))).toContain(9)
-    const between = addChord(notes, [home, G7], 2 * PPQ, C)
+    const between = addChord([home, G7], 2 * PPQ, fits(notes))
     expect(between.map((c) => c.tick / PPQ)).toEqual([0, 2, 4])
     expect(between[1]).not.toMatchObject({ root: 0, quality: 'major' })
   })
   test('the first of all is the one everything starts from', () => {
-    expect(addChord(written([[60, 1], [64, 1], [67, 2]]), [], 0, C)).toEqual([home])
+    expect(addChord([], 0, fits(written([[60, 1], [64, 1], [67, 2]])))).toEqual([home])
     // Nothing is sung there, and there is still an answer.
-    expect(addChord(notes, [], 12 * PPQ, C)).toHaveLength(1)
+    expect(addChord([], 12 * PPQ, fits(notes))).toHaveLength(1)
   })
   test('one can be moved as far as its neighbours and the ends of the page', () => {
     expect(moveChord([home, G7], 1, -PPQ, end)![1].tick).toBe(3 * PPQ)

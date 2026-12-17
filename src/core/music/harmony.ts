@@ -283,12 +283,15 @@ export function alternatives(notes: WrittenNote[], chords: WrittenChord[], i: nu
 export const everyChord = (key: Key): Chord[] =>
   Array.from({ length: 12 }, (_, at) => (Object.keys(TONES) as Quality[]).map((quality) => ({ root: pc(key.tonic + at), quality }))).flat()
 
-/** Puts a chord where there is none: the one that fits the notes there best and is neither the one before nor the one after. */
-export function addChord(notes: WrittenNote[], chords: WrittenChord[], tick: number, key: Key): WrittenChord[] {
+/**
+ * Puts a chord where there is none: the one that fits best there and is neither the one before nor the one after. `options`
+ * gives what could be chord `i` of a chart, best first.
+ */
+export function addChord(chords: WrittenChord[], tick: number, options: (chords: WrittenChord[], i: number) => Chord[]): WrittenChord[] {
   const i = chords.filter((c) => c.tick < tick).length
   const put = (chord: Chord) => chords.toSpliced(i, 0, { tick, root: chord.root, quality: chord.quality })
   const beside = [chords[i - 1], chords[i]].filter((c) => c)
-  const choices = alternatives(notes, put({ root: key.tonic, quality: 'major' }), i, key)
+  const choices = options(put({ root: 0, quality: 'major' }), i)
   return put(choices.find((c) => !beside.some((b) => sameChord(b, c)))!)
 }
 

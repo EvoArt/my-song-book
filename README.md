@@ -10,7 +10,9 @@ an arrangement and say what each idea is in it. The recordings themselves never 
 Everything runs on your own device. There is no account, and nothing is uploaded. If you want the same songs on your
 phone and laptop, [they can share a folder](docs/sync.md).
 
-**Early days.** Tunes work. Strumming and beats can be recorded and played back, but are not turned into chords or
+Strum a guitar and you get a chart of the chords, beat by beat, with the shapes to play them.
+
+**Early days.** Tunes and strummed chords are written out. Beats can be recorded and played back, but are not turned into
 drums yet. [plan.md](plan.md) says what is coming.
 
 ## On an Android phone
@@ -56,6 +58,9 @@ Then open http://localhost:5173 in Chrome or Edge.
 * For chords to go with a tune, choose *Edit*, then *Chords*. Hear each idea, use one, then change any chord you do not
   like. *Play with chords* plays your own recording over them.
 * To put chords in yourself, tap a beat in the same place. Tap a chord to change it, move it or leave it out.
+* For a strum, choose *Strumming* when you file it, and start on the first beat of a bar. The chart is a guess: tap a chord to
+  change it, with the likeliest others first in the list. *Play both* plays the written chords over your recording, to check
+  them. If the wrong key is shown under *Edit*, put that right first, as the chords are judged by it.
 * *Pull to the beat*, under *Edit*, moves each note or stroke of a recording towards a steady beat, as far as you like. Your
   recording itself stays as it is, and 0% plays it just as you made it.
 * Under the music is a box for each chord, showing where the fingers go. Tap one to hear it. *Capo*, under *Edit*, shows what
