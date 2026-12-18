@@ -10,7 +10,8 @@ import { convertSong, isOldSong, type SongV1 } from '../core/legacy'
 import { mergeScraps, newerOf } from '../core/merge'
 import { recordingsUsed, SCHEMA, type Recording, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { loadArrangements, loadRecording, loadScraps, loadSongs, saveArrangement, saveRecording, saveScrap, saveSong } from './db'
-import { isApp, shareFile } from './native'
+import { fileName } from '../core/export'
+import { giveFile } from './native'
 
 interface Manifest {
   app: 'my-song-book'
@@ -74,12 +75,5 @@ export async function importSong(bytes: Uint8Array): Promise<{ song: Song; scrap
 /** Hands the file to the user: Android's share menu in the app, an ordinary download in a browser. */
 export async function giveSong(song: Song, scraps: Scrap[], arrangements: Arrangement[]): Promise<void> {
   const bytes = await packSong(song, scraps, arrangements)
-  const name = `${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'song'}.songbook.zip`
-  if (isApp) return shareFile(name, bytes)
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return giveFile(`${fileName(song.title || 'song', 'songbook')}.zip`, bytes, 'application/zip')
 }

@@ -1,0 +1,51 @@
+/**
+ * Saving a trial, or one scrap, as a sound file and a MIDI file. A scrap by itself is saved as a trial of one piece, so that
+ * both come out of the same arithmetic and its two files are in time with each other, as a trial's are.
+ */
+
+import { fileName, midiOf, writtenOf, type Written } from '../core/export'
+import { encodeMidi } from '../core/midi'
+import { toInt16, toPeak, encodeWav } from '../core/dsp/wav'
+import type { Id, RecordingInfo, ScrapKind, Version } from '../core/model'
+import { layOut, newPiece, type Placed } from '../core/trial'
+import { listenTo } from './listener'
+import { mixTrial, sourceOf, type Source } from './mix'
+import { giveFile } from './native'
+
+/** A trial as it is to be saved. Everything but `placed` goes by piece. */
+export interface Outgoing {
+  name: string
+  placed: Placed[]
+  sources: ReadonlyMap<Id, Source>
+  written: ReadonlyMap<Id, Written>
+  /** What each piece is called in the MIDI file. */
+  names: ReadonlyMap<Id, string>
+  leadId: Id | null
+  sampleRate: number
+}
+
+/** The sound, as loud as it will go without clipping, at the sample rate of the first recording in it. */
+export async function giveSound(out: Outgoing): Promise<void> {
+  const samples = await mixTrial(out.placed, out.sources, out.sampleRate, false)
+  if (!samples.length) throw new Error('There is nothing to hear in it.')
+  await giveFile(fileName(out.name, 'wav'), encodeWav(toInt16(toPeak(samples)), out.sampleRate), 'audio/wav')
+}
+
+/** The tunes, chords and drums, each piece where it is heard. */
+export async function giveMidi(out: Outgoing): Promise<void> {
+  const song = midiOf(out.name, out.placed, out.written, out.names, out.leadId)
+  if (!song.tracks.length) throw new Error('Nothing in it is written out yet: no tune, chords or beat.')
+  await giveFile(fileName(out.name, 'mid'), encodeMidi(song), 'audio/midi')
+}
+
+/** One take of a scrap, played by itself with every setting it has. */
+export async function alone(name: string, kind: ScrapKind, version: Version, info: RecordingInfo): Promise<Outgoing> {
+  const listening = await listenTo(version.recordingId)
+  const piece = { ...newPiece(version.id, version.id), versionId: version.id }
+  const source = sourceOf(kind, version.edits, listening, info)
+  const written = writtenOf(kind, version.edits, listening)
+  return {
+    name, placed: layOut({ pieces: [piece], leadId: null }, new Map([[piece.id, source.traits]])), sources: new Map([[piece.id, source]]),
+    written: new Map(written ? [[piece.id, written]] : []), names: new Map([[piece.id, name]]), leadId: piece.id, sampleRate: info.sampleRate,
+  }
+}

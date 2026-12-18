@@ -1,4 +1,4 @@
-# Handover, 2026-12-17
+# Handover, 2026-12-18
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
@@ -8,6 +8,8 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.16.0: a scrap or a trial is saved as a WAV and a MIDI file, in time with each other, the first of M4's exports. Made on `main`,
+  as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.15.0: a beat becomes drums, the first half of M4. Made on the branch `drums`, from 0.14.0, and released from `main`. The user asked
   for the next piece of work and its release.
 * 0.14.0: the chords of a strum under a tune, and two versions of a take side by side, which finishes M3. Made on the branch
@@ -395,14 +397,48 @@ How it was checked: `npm test`, `npm run check`, `npm run measure:beat`, `measur
 records a synthetic beat, changes it, plays it under a strum and compares two versions of it. Screenshots looked at. Sync was not
 changed, and the long random test of it was not run. Not tried: Android, anybody's mouth or table, and any human ear.
 
+## What 0.16.0 came to: saving as WAV and MIDI
+
+* "Save it as: Sound (WAV), Music (MIDI)" on a scrap's page, under the other buttons, and on the Try page, under the fit. On Android the
+  file goes to the share menu, as a song file does. `giveFile` in `native.ts` does both, and `giveSong` uses it now.
+* A scrap is saved as a trial of one piece, the take in use with every setting: key, speed, pull to the beat, into tune, and as drums
+  if that is chosen. So the sound file starts where its sound does, as a trial's does, and not at the start of the recording.
+* The sound is made as loud as it goes, to a peak of 0.89, 16-bit mono at the sample rate of the first recording, as `mixTrial` makes it.
+  `mixTrial` now takes `keep`, so saving a scrap does not throw away what the Try page has worked out.
+* The MIDI file: format 1, 480 to a quarter. A track for each piece's tune (piano), chords (steel guitar, as the shapes that are shown,
+  held to the next) and drums (channel 10, kick 36, snare 38, closed hat 42). Silent pieces are left out. Named by the role and the scrap.
+* Its bars and tempo are the lead's, with a tempo change at every beat that follows how it drifts. If the lead's bar line comes after
+  the start, the file starts with a short bar, in sixteenths, at whatever tempo gets there. Everything else is placed by when it is
+  heard, through the same `heardAt` and passes as the mix, so it is written off the beat if that is how it sounds.
+* `test/support/midi.ts` reads MIDI files, written apart from the writer. The end-to-end run uses it too.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The MIDI follows the sound, not the page: a hum that speeds up gives a file whose tempo speeds up, and many tempo marks in a score
+  program. "Pull to the beat" all the way gives one tempo. A plain page at one tempo would be `tempos: [one]` and ticks as written,
+  for a scrap alone.
+* Pitches are as they sound, after transposing, not the page's octave or the move onto the guitar neck.
+* There is one of each file. Saving a trial as both makes two downloads, not a zip.
+
+Known and left alone:
+
+* A tune's notes all have the same loudness, as the page has none.
+* What was played is written, not the kit's own sound: a stroke at 80% is velocity 108, whatever the drum.
+* The key signature is the lead's, even when the lead is silent.
+* Two pieces with the same name and role get tracks with the same name.
+
+How it was checked: `npm test`, `npm run check`, `npm run e2e`, which now saves a tune with chords and a trial of it under a strum,
+both ways, and drums going round, and reads them back. Screenshots looked at. mido, in a scratch venv, reads the files the run saved.
+Not tried: any recording program or score program, Android's share menu with these files, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. Exports (M4): WAV and MIDI first, as they can be checked by reading them back. A trial is one mix already, and the drums, tunes and
-   chords are all written out now.
-2. Generated patterns that follow a song's tempo and accents, and a bar of a beat copied over the rest. Both are lists of `DrumHit`.
-3. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already.
+1. Generated patterns that follow a song's tempo and accents, and a bar of a beat copied over the rest. Both are lists of `DrumHit`.
+2. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already. Pan would make the WAV stereo.
+3. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly. MP3 needs an encoder, and a
+   licence looked at.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, or to how the kit sounds.
@@ -441,6 +477,8 @@ Notes and chords:
    start in the right place. Keep the ones that go wrong. And whether the kit is worth listening to.
 5. Whether the suggested chords sound right, and whether the shapes and the capo offered are what a guitarist would play.
 6. Whether sync works on the real phone with Syncthing.
+7. Whether a saved WAV and MIDI open in the user's own recording or score program, line up there, and come through the share menu
+   on the phone.
 
 ## Small traps
 
@@ -454,5 +492,6 @@ Notes and chords:
 * Its microphone is a file that starts when the microphone opens. On a busy machine the first recording can start late and
   cut the first note, which then shows as a failure much further on. That is why the hum starts with 2.5 s of nothing.
 * `test/fixtures/ode-0.4.0.songbook.zip` has only a quarter of a second of sound in it.
+* `python3` on Windows writes CRLF unless the file is opened with `newline=''`. The repository is LF. A whole-file diff means that.
 * Another session may be working in this folder at the same time. It has happened. Look at `git status` before you start,
   and again before you commit.

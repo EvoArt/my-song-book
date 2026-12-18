@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { usesOf } from '../core/arrangement'
-  import { copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind } from '../core/model'
+  import { activeVersion, copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind, type Version } from '../core/model'
+  import { alone, giveMidi, giveSound } from '../platform/export'
   import { stop } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
   import { attend } from './recall.svelte'
@@ -55,6 +56,23 @@
     const twin = copyScrap($state.snapshot(scrap) as Scrap, `${title(scrap)} (copy)`)
     await save(twin)
     location.hash = `#/scrap/${twin.id}`
+  })
+
+  /** What is being saved to a file, while it is made. */
+  let saving = $state<'sound' | 'midi' | null>(null)
+  /** The take in use, with all its settings, as it is heard. */
+  const saveAs = (what: 'sound' | 'midi') => attempt(async () => {
+    if (saving) return
+    saving = what
+    try {
+      const version = $state.snapshot(activeVersion(scrap)) as Version
+      const info = book.recordings[version.recordingId]
+      if (!info) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
+      const out = await alone(scrap.versions.length > 1 ? `${title(scrap)} - ${version.name}` : title(scrap), scrap.kind, version, info)
+      await (what === 'sound' ? giveSound(out) : giveMidi(out))
+    } finally {
+      saving = null
+    }
   })
 
   const remove = () => attempt(async () => {
@@ -119,6 +137,16 @@
           <button onclick={() => { tryWith(scrap); location.hash = '#/try' }}>Try with others</button>
           <button onclick={copy} title="A new idea with the same recording, to change separately">Copy</button>
           <button class="quiet danger" onclick={remove}>Delete</button>
+        </div>
+
+        <div class="row">
+          <span class="label">Save it as</span>
+          <button onclick={() => saveAs('sound')} disabled={!!saving} title="The take in use as you hear it, with its key, speed and everything else">
+            {saving === 'sound' ? 'Making it…' : 'Sound (WAV)'}
+          </button>
+          <button onclick={() => saveAs('midi')} disabled={!!saving} title="What is written out for it, to go with the sound file">
+            {saving === 'midi' ? 'Writing…' : 'Music (MIDI)'}
+          </button>
         </div>
       </section>
       {#if uses.length}

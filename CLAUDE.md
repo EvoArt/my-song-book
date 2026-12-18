@@ -60,10 +60,11 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/together.ts` | The chords of scraps that play together, and those of a strum written under a tune |
 | `src/core/compare.ts` | What sets two versions of a take apart, in words |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
+| `src/core/export.ts`, `midi.ts` | A trial, or one scrap, as a MIDI file in time with its sound file; MIDI files written |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
-| `src/platform/` | Microphone, storage, playback, the analysis worker, song files |
+| `src/platform/` | Microphone, storage, playback, the analysis worker, song files, saving WAV and MIDI (`export.ts`) |
 | `src/ui/` | Svelte components |
 | `test/` | Unit tests, and `test/support/` synthetic hums |
 | `tools/` | End-to-end run, and the real-vocal measurement |
@@ -124,6 +125,11 @@ two scraps that do not agree still get what they sound like. Which note it is go
 **Two versions of one recording share its moments, not their seconds.** Going from one to the other as they play goes through
 `momentAt` and `heardAt`, each with its own warp and speed (`nowAt`, `hearSide` in `ScrapCard.svelte`). The page on show is always
 that of the version in use.
+
+**A scrap is saved to a file as a trial of one piece** (`alone` in `platform/export.ts`). So its WAV and its MIDI both come out of
+`layOut`, and start at the same moment, as a trial's do. The MIDI file's bars and tempo are those of the lead, following it as it
+drifts, with a short first bar if its bar line comes after the start (`midiOf`). Everything else goes where it is heard, on the beat
+or not. Notes are named in the lead's tuning, as `chordsUnder` names chords.
 
 **A kept arrangement changes only when the user says so.** The bench (`trial.svelte.ts`) remembers which arrangement it
 came from and how that was then. Playing about leaves the arrangement alone until "Keep the changes". Each piece kept names
@@ -361,6 +367,11 @@ estimate once and silently emptied about half of all takes.
   minor. The key was right for 8 stretches of 20 s in 10, and a fifth away for the other 2. The weights were chosen on that
   same song and on strums like those, so expect less elsewhere. Sam is another program, partly told the chords. No strum by
   the user has been tried.
+
+* Saving (0.16.0, 2026-12-18): unit tests read every MIDI file back with a reader written apart from the writer, and find each
+  note of a synthetic hum, alone, transposed and slowed, or pulled to the beat, within 2 ms of where the sound file has it, on the
+  bars the page has. A strum's chords and a beatboxed groove come back right. In Edge, a scrap and a trial are saved both ways and
+  read back, and mido reads the files too. No other program has been tried with them, and nobody has listened to one.
 
 * Synthetic hums (30 cents sharp, vibrato, scoops, 18 ms of jitter, 8% tempo drift): every pitch, rhythm and key
   right, except that tunes of nearly all crotchets at 140 bpm are read at half speed. That is a true ambiguity,

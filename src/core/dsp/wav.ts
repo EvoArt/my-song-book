@@ -60,3 +60,11 @@ export function decodeWav(bytes: Uint8Array): { pcm: Int16Array<ArrayBuffer>; sa
   }
   throw new Error('WAV file has no audio in it')
 }
+
+/** A copy made as loud as it can be without its loudest sample going past `peak`. Silence stays silent. */
+export function toPeak(x: Float32Array, peak = 0.89): Float32Array<ArrayBuffer> {
+  const most = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+  const out = new Float32Array(x)
+  if (most > 0) for (let i = 0; i < out.length; i++) out[i] *= peak / most
+  return out
+}

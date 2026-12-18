@@ -6,9 +6,11 @@
   import { keyName } from '../core/music/key'
   import { anyOther } from '../core/recall'
   import { same } from '../core/same'
+  import { writtenOf, type Written } from '../core/export'
   import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
   import type { Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, type Fit, type Piece, type Placed } from '../core/trial'
+  import { giveMidi, giveSound, type Outgoing } from '../platform/export'
   import { listenTo } from '../platform/listener'
   import { mixTrial, sourceOf, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
@@ -160,6 +162,30 @@
       follow(mine)
     } finally {
       if (mine === turn) busy = false
+    }
+  })
+
+  /** What is being saved to a file, while it is made. */
+  let saving = $state<'sound' | 'midi' | null>(null)
+  const saveAs = (what: 'sound' | 'midi') => attempt(async () => {
+    if (saving) return
+    saving = what
+    try {
+      const laid = placed
+      const written = new Map<Id, Written>()
+      for (const p of pieces) {
+        const listening = heardOf(p)
+        const w = typeof listening === 'object' && writtenOf(scrapOf(p.scrapId)!.kind, takeOf(p).edits, listening)
+        if (w) written.set(p.id, w)
+      }
+      const out: Outgoing = {
+        name: kept ? arrangementTitle(kept) : 'Tried together', placed: laid, sources, written, leadId: bench.now.leadId,
+        names: new Map(pieces.map((p) => [p.id, `${p.role ? `${p.role}: ` : ''}${title(scrapOf(p.scrapId)!)}`])),
+        sampleRate: book.recordings[sources.get(laid[0].piece.id)!.recordingId].sampleRate,
+      }
+      await (what === 'sound' ? giveSound(out) : giveMidi(out))
+    } finally {
+      saving = null
     }
   })
 
@@ -336,6 +362,15 @@
         <button onclick={onalong} disabled={!placed.length} title="Hear this while you record something to go with it">Record over it</button>
         <button onclick={unfit} disabled={pieces.every((p) => !nudged(p) && !Object.values(p.fit).some(Boolean))}>As they were</button>
         <button class="quiet" onclick={() => { halt(); clear() }}>Clear</button>
+    </div>
+    <div class="row">
+      <span class="small muted">Save it as</span>
+      <button onclick={() => saveAs('sound')} disabled={!placed.length || listening || !!saving} title="Everything as you hear it here, mixed into one sound file">
+        {saving === 'sound' ? 'Mixing…' : 'Sound (WAV)'}
+      </button>
+      <button onclick={() => saveAs('midi')} disabled={!placed.length || listening || !!saving} title="The tunes, chords and drums, each where you hear it here, to go with the sound file">
+        {saving === 'midi' ? 'Writing…' : 'Music (MIDI)'}
+      </button>
     </div>
   {:else}
     <p class="muted">

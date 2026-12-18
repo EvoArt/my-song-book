@@ -63,8 +63,11 @@ export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { 
   }
 }
 
-/** `sources` goes by piece. */
-export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number): Promise<Float32Array<ArrayBuffer>> {
+/**
+ * `sources` goes by piece. With `keep`, what is worked out here is what is kept for next time, in place of what was. Without
+ * it, as for saving a scrap to a file, what the bench has worked out is used if it can be and left alone.
+ */
+export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number, keep = true): Promise<Float32Array<ArrayBuffer>> {
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
     const { recordingId, peak, voice, traits, retune, strokes } = sources.get(p.piece.id)!
@@ -84,16 +87,18 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
       const job = kept.get(key) ?? ready.get(key) ?? inTurn(async () => {
         // Once `ready` is up to date. If the trial has changed again by the time its turn comes, nobody is waiting for it.
         await null
-        return ready.has(key) ? prepare(recordingId, first, last, { shift: p.shift, warp, voice, retune }, sampleRate) : { samples: new Float32Array(0), from: 0 }
+        return !keep || ready.has(key) ? prepare(recordingId, first, last, { shift: p.shift, warp, voice, retune }, sampleRate) : { samples: new Float32Array(0), from: 0 }
       })
       kept.set(key, job)
       const { samples, from } = await job
       return { samples, at: zero + heardAt(warp, from) / p.shift.rate, gain }
     }))
   })
-  // One that fails is not kept, or it could never be tried again.
-  for (const [key, job] of kept) job.catch(() => ready.delete(key))
-  ready = kept
+  if (keep) {
+    // One that fails is not kept, or it could never be tried again.
+    for (const [key, job] of kept) job.catch(() => ready.delete(key))
+    ready = kept
+  }
   return mixDown((await Promise.all(parts)).flat(), sampleRate)
 }
 

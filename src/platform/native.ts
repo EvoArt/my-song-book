@@ -50,6 +50,17 @@ export async function shareFile(name: string, bytes: Uint8Array): Promise<void> 
   }
 }
 
+/** Hands a file to the user: Android's share menu in the app, an ordinary download in a browser. */
+export async function giveFile(name: string, bytes: Uint8Array<ArrayBuffer>, type: string): Promise<void> {
+  if (isApp) return shareFile(name, bytes)
+  const url = URL.createObjectURL(new Blob([bytes], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 /** Stops the screen from sleeping. Returns how to let it sleep again. Never fails: a take matters more. */
 export async function keepAwake(): Promise<() => Promise<void>> {
   if (isApp) {

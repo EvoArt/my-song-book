@@ -21,7 +21,8 @@ mkdirSync(out, { recursive: true })
 // Borrow the unit tests' performer.
 const loader = await createServer({ root, logLevel: 'error', server: { middlewareMode: true }, appType: 'custom' })
 const { perform, HUMAN, TUNES } = await loader.ssrLoadModule('/test/support/hum.ts')
-const { encodeWav, toInt16 } = await loader.ssrLoadModule('/src/core/dsp/wav.ts')
+const { encodeWav, decodeWav, toInt16 } = await loader.ssrLoadModule('/src/core/dsp/wav.ts')
+const { readMidi } = await loader.ssrLoadModule('/test/support/midi.ts')
 const wav = resolve(out, 'hum.wav')
 // The file starts when the microphone is opened, and on a busy machine the first recording can start a second or two
 // later. With too short a lead the first note is cut, the bars move, and steps far from here fail.
@@ -80,6 +81,27 @@ const audible = (page) => page.waitForFunction(() => {
   window.speakers?.getFloatTimeDomainData(x)
   return x.some((v) => Math.abs(v) > 0.03)
 }, null, { timeout: 8000, polling: 50 })
+
+/** Presses a button that saves a file, and gives back what was saved. */
+async function saved(page, button, within = page) {
+  const downloading = page.waitForEvent('download', { timeout: 60000 })
+  await within.getByRole('button', { name: button }).click()
+  const download = await downloading
+  const file = resolve(out, download.suggestedFilename())
+  await download.saveAs(file)
+  return { name: download.suggestedFilename(), bytes: readFileSync(file) }
+}
+/** The lowest note at each tick, which for a chord on a guitar is its root, as a pitch class. */
+const roots = (notes) => {
+  const low = new Map()
+  for (const n of notes) low.set(n.tick, Math.min(low.get(n.tick) ?? 127, n.pitch))
+  return [...low].map(([tick, pitch]) => [tick, pitch % 12])
+}
+/** A sound file the app saved: its length in seconds, and how loud it is at its loudest. */
+const soundIn = (bytes) => {
+  const { pcm, sampleRate } = decodeWav(bytes)
+  return { sampleRate, seconds: pcm.length / sampleRate, peak: pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0) / 32767 }
+}
 
 async function fits(page) {
   // Not innerWidth: on a phone that grows along with content that is too wide.
@@ -857,6 +879,37 @@ try {
   await audible(desk)
   await desk.getByRole('button', { name: 'Stop', exact: true }).click()
 
+  step('save a scrap and a trial as sound and as MIDI, and read them back')
+  const about = desk.getByRole('region', { name: 'About this idea' })
+  const tuneSound = await saved(desk, 'Sound (WAV)', about)
+  assert.match(tuneSound.name, /^Tune.*\.wav$/)
+  const heardTune = soundIn(tuneSound.bytes)
+  assert.equal(heardTune.sampleRate, 48000)
+  assert.ok(heardTune.seconds > humSeconds - 4 && heardTune.seconds < humSeconds, `the tune is ${heardTune.seconds} s`)
+  assert.ok(Math.abs(heardTune.peak - 0.89) < 0.01, `as loud as it goes: ${heardTune.peak}`)
+  const tuneMidi = readMidi((await saved(desk, 'Music (MIDI)', about)).bytes)
+  // Named with the take, as there is more than one.
+  assert.equal(tuneMidi.tracks.length, 2)
+  assert.match(tuneMidi.tracks[0].name, /^Tune - Take \d/)
+  assert.match(tuneMidi.tracks[1].name, /^Tune - Take \d.* \(chords\)$/)
+  const notesSung = TUNES.odeToJoy.line.filter(([pitch]) => pitch !== null).length
+  assert.ok(Math.abs(tuneMidi.tracks[0].notes.length - notesSung) <= 2, `${tuneMidi.tracks[0].notes.length} notes of ${notesSung}`)
+  assert.deepEqual(roots(tuneMidi.tracks[1].notes).slice(0, 4).map(([, pc]) => pc), [4, 1, 9, 11], 'E C♯m A B')
+  // In time with the sound: the first note where the sound starts, near enough for a hum that scoops into it.
+  const firstNote = tuneMidi.tracks[0].notes[0].tick / tuneMidi.division * 60 / tuneMidi.tempos[0].bpm
+  assert.ok(firstNote < 0.15, `the first note is at ${firstNote} s`)
+  await desk.goto(`${url}#/try`)
+  await played2.getByLabel(/bar by bar$/).waitFor({ timeout: 20000 })
+  const trialSound = soundIn((await saved(desk, 'Sound (WAV)')).bytes)
+  assert.ok(Math.abs(trialSound.seconds - seconds(await desk.getByRole('status').first().textContent())) < 1.5, `the mix is ${trialSound.seconds} s`)
+  const trialMidi = readMidi((await saved(desk, 'Music (MIDI)')).bytes)
+  assert.deepEqual(trialMidi.tracks.map((t) => t.name), ['Tune', 'Tune (chords)', 'Strum (chords)'])
+  // Both on the beats of the tune, which leads: the chords written under it, and the strum's own as it is heard there.
+  const [under, strumHeard] = [roots(trialMidi.tracks[1].notes), roots(trialMidi.tracks[2].notes)]
+  const sixteenth = trialMidi.division / 4
+  for (const [tick, pc] of under.slice(1, 4)) assert.ok(strumHeard.some(([t, p]) => p === pc && Math.abs(t - tick) <= sixteenth), `the strum has the tune's ${pc} at ${tick}`)
+  await desk.screenshot({ path: resolve(out, 'try-save.png'), fullPage: true })
+
   step('a beat comes back as drums, which play, can be changed, and go with a strum')
   const mouth = await launch(beatWav)
   browsers.push(mouth)
@@ -963,6 +1016,15 @@ try {
   await audible(drummer)
   await drummer.screenshot({ path: resolve(out, 'try-drums.png'), fullPage: true })
   await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  // Saved, the strum is left out, being silent, and the drums go round as they are heard.
+  const drumMidi = readMidi((await saved(drummer, 'Music (MIDI)')).bytes)
+  assert.deepEqual(drumMidi.tracks.map((t) => [t.name, t.program]), [['Beat (drums)', null]])
+  const strokes = drumMidi.tracks[0].notes
+  assert.ok(strokes.every((n) => n.channel === 9 && [36, 38, 42].includes(n.pitch)))
+  const half = strokes.length / 2
+  assert.ok(Number.isInteger(half), `${strokes.length} strokes, twice round`)
+  const shape = (some) => some.map((n) => `${n.tick - some[0].tick}:${n.pitch}`).join(' ')
+  assert.equal(shape(strokes.slice(half)), shape(strokes.slice(0, half)), 'the second time round is the first again')
   await beating.getByRole('link', { name: 'Beat' }).click()
   await kit.getByRole('listitem').first().waitFor({ timeout: 20000 })
   for (const width of [360, 320]) {

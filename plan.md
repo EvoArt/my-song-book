@@ -165,7 +165,10 @@ agree about anything. These three come before what is left of M2, and in this or
 - [x] Drum kit, step grid, groove from the original performance or straight. A beat can play as drums in a trial and from a
       list (0.15.0, not yet tried or heard by a person)
 - [ ] Generated patterns that follow the song's tempo and accents
-- [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb. Export WAV, MP3, MIDI, MusicXML
+- [x] Save a scrap or a trial as WAV and as MIDI, the two in time with each other, everything where it is heard (0.16.0, not yet
+      opened in another program by a person)
+- [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb
+- [ ] Export MP3 and MusicXML
 
 ## Risks
 
