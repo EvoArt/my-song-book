@@ -1,10 +1,12 @@
 /**
  * Saving a trial, or one scrap, as a sound file and a MIDI file. A scrap by itself is saved as a trial of one piece, so that
- * both come out of the same arithmetic and its two files are in time with each other, as a trial's are.
+ * both come out of the same arithmetic and its two files are in time with each other, as a trial's are. A scrap's page can
+ * also be saved as a score, bar by bar as its card shows it.
  */
 
 import { fileName, midiOf, writtenOf, type Written } from '../core/export'
 import { encodeMidi } from '../core/midi'
+import { musicXml, scoreOf } from '../core/musicxml'
 import { interleave } from '../core/mixer'
 import { toInt16, toPeak, encodeWav } from '../core/dsp/wav'
 import type { Id, RecordingInfo, ScrapKind, Version } from '../core/model'
@@ -53,4 +55,11 @@ export async function alone(name: string, kind: ScrapKind, version: Version, inf
     name, placed: layOut({ pieces: [piece], leadId: null }, new Map([[piece.id, source.traits]])), sources: new Map([[piece.id, source]]),
     written: new Map(written ? [[piece.id, written]] : []), names: new Map([[piece.id, name]]), leadId: piece.id, sampleRate: info.sampleRate,
   }
+}
+
+/** The page of one take, as its card shows it, for a score program. */
+export async function giveScore(name: string, kind: ScrapKind, version: Version): Promise<void> {
+  const score = scoreOf(name, kind, version.edits, await listenTo(version.recordingId))
+  if (!score) throw new Error('Nothing is written out for it yet: no tune, chords or beat.')
+  await giveFile(fileName(name, 'musicxml'), new TextEncoder().encode(musicXml(score)), 'application/vnd.recordare.musicxml+xml')
 }

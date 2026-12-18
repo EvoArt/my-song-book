@@ -4,6 +4,7 @@ import { shiftOf, type Id, type ScrapKind, type Version } from '../core/model'
 import { renderKit, strokesHeard, type Stroke } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
 import { toFloat } from '../core/dsp/wav'
+import { peaksOf } from '../core/picture'
 import { heardAt, type Warp } from '../core/music/grid'
 import { retuneOf, strokesOf, strokesUnder, type Listening } from '../core/transcribe'
 import { traitsOf } from '../core/trial'
@@ -110,6 +111,19 @@ export const UNDER_GAIN = 0.6
 /** Strokes at moments of a recording, as heard from the start of it when it is moved and goes at another speed. */
 export const kitUnder = (strokes: Stroke[], warp: Warp, rate: number): Stroke[] => strokes.map((s) => ({ ...s, at: heardAt(warp, s.at) / rate }))
 const KIT_RATE = 44100
+
+/** How loud each recording is from moment to moment, for drawing. Small, so a few are kept. */
+const peaked = new Map<Id, Promise<Float32Array>>()
+const MOST_PEAKED = 24
+
+export function peaksOfRecording(id: Id): Promise<Float32Array> {
+  const job = peaked.get(id) ?? recordingOf(id).then(({ pcm, sampleRate }) => peaksOf(pcm, sampleRate))
+  peaked.delete(id)
+  peaked.set(id, job)
+  job.catch(() => peaked.delete(id))
+  if (peaked.size > MOST_PEAKED) peaked.delete(peaked.keys().next().value!)
+  return job
+}
 
 async function recordingOf(id: Id) {
   const recording = await loadRecording(id)

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { usesOf } from '../core/arrangement'
   import { activeVersion, copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind, type Version } from '../core/model'
-  import { alone, giveMidi, giveSound } from '../platform/export'
+  import { alone, giveMidi, giveScore, giveSound } from '../platform/export'
   import { stop } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
   import { attend } from './recall.svelte'
@@ -59,16 +59,18 @@
   })
 
   /** What is being saved to a file, while it is made. */
-  let saving = $state<'sound' | 'midi' | null>(null)
-  /** The take in use, with all its settings, as it is heard. */
-  const saveAs = (what: 'sound' | 'midi') => attempt(async () => {
+  let saving = $state<'sound' | 'midi' | 'score' | null>(null)
+  /** The take in use, with all its settings, as it is heard, or its page as it is shown. */
+  const saveAs = (what: 'sound' | 'midi' | 'score') => attempt(async () => {
     if (saving) return
     saving = what
     try {
       const version = $state.snapshot(activeVersion(scrap)) as Version
       const info = book.recordings[version.recordingId]
       if (!info) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
-      const out = await alone(scrap.versions.length > 1 ? `${title(scrap)} - ${version.name}` : title(scrap), scrap.kind, version, info)
+      const name = scrap.versions.length > 1 ? `${title(scrap)} - ${version.name}` : title(scrap)
+      if (what === 'score') return await giveScore(name, scrap.kind, version)
+      const out = await alone(name, scrap.kind, version, info)
       await (what === 'sound' ? giveSound(out) : giveMidi(out))
     } finally {
       saving = null
@@ -146,6 +148,9 @@
           </button>
           <button onclick={() => saveAs('midi')} disabled={!!saving} title="What is written out for it, to go with the sound file">
             {saving === 'midi' ? 'Writing…' : 'Music (MIDI)'}
+          </button>
+          <button onclick={() => saveAs('score')} disabled={!!saving} title="The page as it is shown here, bar by bar at one tempo, for a score program">
+            {saving === 'score' ? 'Writing…' : 'Score (MusicXML)'}
           </button>
         </div>
       </section>

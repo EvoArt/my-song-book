@@ -23,6 +23,7 @@ const loader = await createServer({ root, logLevel: 'error', server: { middlewar
 const { perform, HUMAN, TUNES } = await loader.ssrLoadModule('/test/support/hum.ts')
 const { encodeWav, decodeWav, decodeSides, toInt16 } = await loader.ssrLoadModule('/src/core/dsp/wav.ts')
 const { readMidi } = await loader.ssrLoadModule('/test/support/midi.ts')
+const { readMusicXml, playedNotes, beatsOf } = await loader.ssrLoadModule('/test/support/musicxml.ts')
 const wav = resolve(out, 'hum.wav')
 // The file starts when the microphone is opened, and on a busy machine the first recording can start a second or two
 // later. With too short a lead the first note is cut, the bars move, and steps far from here fail.
@@ -898,6 +899,15 @@ try {
   // In time with the sound: the first note where the sound starts, near enough for a hum that scoops into it.
   const firstNote = tuneMidi.tracks[0].notes[0].tick / tuneMidi.division * 60 / tuneMidi.tempos[0].bpm
   assert.ok(firstNote < 0.15, `the first note is at ${firstNote} s`)
+  // And the page, for a score program: the notes and the chords on the card.
+  const tuneScoreFile = await saved(desk, 'Score (MusicXML)', about)
+  assert.match(tuneScoreFile.name, /^Tune - Take \d.*\.musicxml$/)
+  const tuneScore = readMusicXml(tuneScoreFile.bytes.toString('utf8'))
+  assert.deepEqual(tuneScore.parts.map((p) => [p.name, p.staves.map((st) => st.tab)]), [['Guitar', [false, true]]])
+  const scoreNotes = playedNotes(tuneScore.parts[0].staves[0])
+  assert.ok(Math.abs(scoreNotes.length - notesSung) <= 2, `${scoreNotes.length} notes of ${notesSung} in the score`)
+  assert.deepEqual(scoreNotes.map((n) => n.pitch), tuneMidi.tracks[0].notes.map((n) => n.pitch), 'the same notes as the MIDI file')
+  assert.deepEqual(beatsOf(tuneScore.parts[0].staves[0]).flatMap((b) => b.chord ?? []).slice(0, 4), ['E', 'C#m', 'A', 'B'])
   await desk.goto(`${url}#/try`)
   await played2.getByLabel(/bar by bar$/).waitFor({ timeout: 20000 })
   const trialSound = soundIn((await saved(desk, 'Sound (WAV)')).bytes)
@@ -1130,6 +1140,66 @@ try {
   const ones = bothMidi.tracks[1].notes.filter((n) => n.pitch === 36 && Math.abs(n.tick - Math.round(n.tick / barTicks) * barTicks) <= bothMidi.division / 8)
   assert.ok(new Set(ones.map((n) => Math.round(n.tick / barTicks))).size >= 8, `${ones.length} kicks on the one`)
   await beating.getByRole('button', { name: 'Silent' }).click()
+
+  step('the strum drawn out with its beats, chords and drums: played from a tap, and the one put where it was tapped')
+  await drummer.getByRole('listitem', { name: 'Strum' }).getByRole('link', { name: 'Strum' }).click()
+  const drawn = drummer.getByRole('region', { name: /^The take drawn out/ })
+  await drawn.getByText('Tap it to hear it from there.').waitFor({ timeout: 20000 })
+  // Its page as a score: the chords of its chart, as the shapes, and the drums made up for it, bar for bar.
+  const strumScore = readMusicXml((await saved(drummer, 'Score (MusicXML)', drummer.getByRole('region', { name: 'About this idea' }))).bytes.toString('utf8'))
+  assert.deepEqual(strumScore.parts.map((p) => p.name), ['Guitar', 'Drums'])
+  const [strumStaff] = strumScore.parts[0].staves
+  // Where the card's boxes have a chord begin, as they are open here.
+  const boxes = await drummer.getByRole('button', { name: /^Bar \d+, beat \d+: / }).evaluateAll((all) => all.map((x) => x.ariaLabel.split(': ')[1]))
+  const changes = boxes.filter((c) => c !== 'no chord' && !c.endsWith(' goes on')).map((c) => c.replace('♯', '#').replace('♭', 'b'))
+  assert.ok(changes.length >= 8, `${changes.length} chords on the card`)
+  assert.deepEqual(beatsOf(strumStaff).flatMap((b) => b.chord ?? []), changes)
+  assert.equal(strumScore.parts[1].staves[0].bars.length, strumStaff.bars.length)
+  assert.ok(beatsOf(strumScore.parts[1].staves[0]).filter((b) => b.notes.some((n) => n.pitch === 36)).length >= 8, 'a kick in every bar at least')
+  const says = await drawn.getAttribute('aria-label')
+  const [, startsDrawn, barsDrawn, kicksDrawn] = says.match(/(\d+) starts heard, (\d+) bars, (\d+) kicks?/) ?? []
+  assert.ok(Number(startsDrawn) >= 30 && Number(barsDrawn) >= 8 && Number(kicksDrawn) >= 16, says)
+  const canvas = drawn.locator('canvas')
+  const inked = await canvas.evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+    let n = 0
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++
+    return n / (c.width * c.height)
+  })
+  assert.ok(inked > 0.05, `${Math.round(inked * 100)}% of it is drawn on`)
+  const area = await canvas.boundingBox()
+  // Heard from where it was tapped, with the drums, and the cursor there.
+  await canvas.click({ position: { x: area.width * 0.55, y: 40 } })
+  await audible(drummer)
+  await drawn.locator('.head').waitFor()
+  const tappedAt = await drawn.locator('.head').evaluate((e) => parseFloat(e.style.left))
+  assert.ok(tappedAt > area.width * 0.5 && tappedAt < area.width * 0.75, `it plays from ${Math.round((100 * tappedAt) / area.width)}% of the way`)
+  await drummer.screenshot({ path: resolve(out, 'drawn.png'), fullPage: true })
+  await drawn.getByRole('button', { name: 'Closer in' }).click()
+  await drawn.getByRole('button', { name: 'Closer in' }).click()
+  assert.ok((await canvas.boundingBox()).width > 3.5 * area.width, 'four times closer in')
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await drawn.locator('.head').waitFor({ state: 'detached' })
+  await drawn.getByRole('button', { name: 'Further out' }).click()
+  await drawn.getByRole('button', { name: 'Further out' }).click()
+  // Somewhere that is not on the one, which is then put there and stays there.
+  const theOne = drawn.getByRole('button', { name: /The one is here|That beat is the one/ })
+  for (let x = area.width * 0.3; (await theOne.textContent()).includes('That beat'); x += area.width / 60) {
+    await canvas.click({ position: { x, y: 40 } })
+    await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  }
+  const chartSays = () => drummer.getByRole('region', { name: 'Chords' }).locator('.strip button').evaluateAll((all) => all.map((b) => b.ariaLabel))
+  const chordsBefore = await chartSays()
+  await theOne.click()
+  await drawn.getByRole('button', { name: 'That beat is the one' }).waitFor()
+  assert.notDeepEqual(await chartSays(), chordsBefore, 'the chords move with the bar line')
+  await drummer.setViewportSize({ width: 360, height: 740 })
+  await fits(drummer)
+  await drummer.screenshot({ path: resolve(out, 'phone-drawn.png'), fullPage: true })
+  await drummer.setViewportSize({ width: 1280, height: 900 })
+  await drummer.getByRole('region', { name: 'Chords' }).getByRole('button', { name: 'Undo' }).click()
+  await drawn.getByRole('button', { name: 'The one is here' }).waitFor()
+  assert.deepEqual(await chartSays(), chordsBefore)
 
   step('record to a click: the delay is measured, a bar is counted in, and the take knows its beat')
   // Here the microphone hears what the app plays, so it is known what each take should be.

@@ -172,7 +172,9 @@ agree about anything. These three come before what is left of M2, and in this or
 - [x] Mixer: level, pan, mute, solo, EQ, compression, reverb, and a level for made-up drums. On a trial's pieces, kept with an
       arrangement, heard in the saved WAV, which is stereo when anything is to the side or in the room (0.18.0, not yet heard by a
       person)
-- [ ] Export MP3 and MusicXML
+- [x] Export MusicXML: a scrap's page, in notation and tab with its chords and their shapes, and drums on a staff of their own
+      (0.19.0, read back by alphaTab and music21, not yet opened in a score program)
+- [ ] Export MP3
 
 ## Risks
 

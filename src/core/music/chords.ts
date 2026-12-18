@@ -25,12 +25,20 @@ const NATURAL = [0, 2, 4, 5, 7, 9, 11]
 /** Which letter, counting from the key's own, each root is spelt with: the seventh below C is B♭, not A♯. */
 const STEP = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]
 
-function rootName(root: number, key: Key): string {
+/** How a pitch class is spelt in a key: its letter, and a flat (−1), nothing (0) or a sharp (1). */
+export function spell(pitchClass: number, key: Key): { letter: string; alter: number } {
   const home = LETTERS.indexOf(noteName(key.tonic, key)[0])
-  const letter = (home + STEP[pc(root - key.tonic)]) % 7
-  const off = pc(root - NATURAL[letter] + 6) - 6
+  const letter = (home + STEP[pc(pitchClass - key.tonic)]) % 7
+  const off = pc(pitchClass - NATURAL[letter] + 6) - 6
+  if (Math.abs(off) <= 1) return { letter: LETTERS[letter], alter: off }
   // A double sharp or flat is correct and no help to anybody reading it.
-  return Math.abs(off) > 1 ? noteName(root, key) : LETTERS[letter] + ['♭', '', '♯'][off + 1]
+  const name = noteName(pitchClass, key)
+  return { letter: name[0], alter: name[1] === '♯' ? 1 : name[1] === '♭' ? -1 : 0 }
+}
+
+function rootName(root: number, key: Key): string {
+  const { letter, alter } = spell(root, key)
+  return letter + ['♭', '', '♯'][alter + 1]
 }
 
 export const chordName = (chord: Chord, key: Key): string => rootName(chord.root, key) + SYMBOL[chord.quality]

@@ -60,9 +60,11 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/mixer.ts`, `dsp/effects.ts` | The mix of a trial: solo, level, side, tone, evening out, a room, stereo or not |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
 | `src/core/together.ts` | The chords of scraps that play together, and those of a strum written under a tune |
+| `src/core/picture.ts` | A take drawn out: its peaks, and where its beats, bars, chords and drums fall |
 | `src/core/compare.ts` | What sets two versions of a take apart, in words |
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/export.ts`, `midi.ts` | A trial, or one scrap, as a MIDI file in time with its sound file; MIDI files written |
+| `src/core/musicxml.ts` | A scrap's page as MusicXML: notation and tab, chords and their shapes, drums |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
@@ -226,6 +228,16 @@ first, and its length is how many kinds there are.
 could shift the whole page. `edits.drums` is a beat changed by hand, with the beat map it was written on, as `edits.chords` is.
 Changing `sounds` then goes through `rename`, so that the changes stay.
 
+**A score is the page, and a MIDI file is the sound** (`musicxml.ts`). The MusicXML file is what the card shows, bar by bar at one
+tempo times the speed, with the key, transposing, octave and capo of the version in use. Nothing in it is placed where it is heard,
+unlike `midiOf`, so it is for one scrap only. Notes are written as they sound, in a treble clef an octave down, and the tab is counted
+from the capo. A strum's chords are written out as the shapes that are shown. Test it by reading it back with alphaTab's importer
+(`test/support/musicxml.ts`), never with the writer's own arithmetic.
+
+**A take is drawn as it was recorded** (`picture.ts`, `TakePicture.svelte`): its peaks, what was heard to start, its beats, chords and
+drums, all at moments of the recording, whatever its speed or warp. "The one is here" tries the bar line a beat at a time through the
+take's own reader (`oneAt`), as each reader puts it in its own way.
+
 **A kit is never stretched.** With `edits.asDrums` a beat is heard as drums from a list and in a trial. Its strokes are moments of the
 recording (`strokesOf`), and are put where those are heard (`strokesHeard`), so warps, fits and speed need no mention there. Play
 a scrap through `layersOf` or `sourceOf`, or it will be heard as recorded in that one place. The card's own "Play recording" always is.
@@ -384,6 +396,14 @@ estimate once and silently emptied about half of all takes.
   and 46 dB quieter 0.9 s after a short burst than just after it. In Edge, a strum to the left of a tune gives a stereo WAV with more
   on the left, and a soloed tune gives a mono one. Three minutes of four pieces, every effect on, take 4 s to mix on the laptop in the
   tests: the room 1.4 s of that, and four plain pieces 0.7. Not timed on a phone. Nobody has listened to any of it.
+
+* The take drawn out (0.19.0, 2026-12-18): unit tests on sines and synthetic takes, and the end-to-end run on a synthetic strum with drums.
+  The user asked for it after trying to line drums up with a strum of their own. Nobody has used it.
+
+* Scores (0.19.0, 2026-12-18): a synthetic hum, strum and beat, and pages written by hand, are saved as MusicXML and read back by
+  alphaTab's importer with every note, tie, chord, fret and hit where the page has it, also transposed, with a capo, faster and in three.
+  Four such files validate against the MusicXML schema (4.1 draft) with xmllint, and music21 reads the same notes, chords, keys and
+  tempos from them. No score program a person uses, such as MuseScore, has opened one.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same

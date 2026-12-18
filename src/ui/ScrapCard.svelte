@@ -16,13 +16,15 @@
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
   import { backingOf, sheetFor, strokesOf, strokesUnder, write, type Listening, type Sheet as Page } from '../core/transcribe'
   import { traitsOf } from '../core/trial'
-  import { kitUnder, listenTo, soundOf, soundOfVersion, UNDER_GAIN } from '../platform/listener'
+  import { beatLines, oneAt, placeAt } from '../core/picture'
+  import { kitUnder, listenTo, peaksOfRecording, soundOf, soundOfVersion, UNDER_GAIN } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import ChordStrip from './ChordStrip.svelte'
   import Drums from './Drums.svelte'
   import NoteTools from './NoteTools.svelte'
   import Shapes from './Shapes.svelte'
+  import TakePicture from './TakePicture.svelte'
   import SideBySide from './SideBySide.svelte'
   import TapeDeck from './TapeDeck.svelte'
   import { attend } from './recall.svelte'
@@ -52,6 +54,9 @@
   /** Where the thing playing has got to. */
   let heard: Playing | null = null
   let tick = $state<number | null>(null)
+  /** The same as a moment of the recording, for the picture of it, and where that was last tapped. */
+  let cursor = $state<number | null>(null)
+  let marked = $state<number | null>(null)
   /** Which note is being corrected. */
   let chosen = $state<number | null>(null)
   /** Earlier settings of this version, for undo. Lasts until another version is opened. */
@@ -64,6 +69,7 @@
   $effect(() => {
     void versionId
     chosen = null
+    marked = null
     history = []
     trying = null
   })
@@ -156,6 +162,49 @@
     return list.some((k) => keyName(k) === keyName(sheet.key)) ? list : [sheet.key, ...list]
   })
   const octaves = $derived(sheet ? (sheet.moved - transpose) / 12 : 0)
+
+  /** How long the recording is, in seconds. */
+  const seconds = $derived.by(() => {
+    const info = book.recordings[recordingId]
+    return info ? info.length / info.sampleRate : 0
+  })
+  /** What is drawn over the picture of the take, all of it at moments of the recording as it was made. */
+  const picture = $derived.by(() => {
+    if (!listening || !seconds) return null
+    const { edits } = version
+    return {
+      lines: timing ? beatLines(timing.beats, timing.tempo, beatsPerBar, 0, seconds) : [],
+      starts: scrap.kind === 'tune' ? listening.heard.map((n) => n.start) : scrap.kind === 'beat' ? listening.hits.map((h) => h.time) : listening.rough.attacks,
+      strokes: (scrap.kind === 'beat' ? strokesOf('beat', { ...edits, asDrums: true }, listening) : strokesUnder(scrap.kind, edits, listening)) ?? [],
+      chords: timing && sheet ? sheet.chords.map((c) => ({ at: timeAt(timing.beats, timing.tempo, c.tick), name: chordName(c, sheet.key) })) : [],
+    }
+  })
+  /** Where the one would be put: where it plays, or else where it was tapped. */
+  const here = $derived(cursor ?? marked)
+  const isOne = $derived(here !== null && !!timing && placeAt(timing, beatsPerBar, here) === 0)
+
+  /** Plays from a moment of the recording, as what is playing already if that has the recording in it. */
+  function pickAt(moment: number) {
+    marked = moment
+    const what: Source = playing && playing !== 'tune' ? playing : backing?.hits.length ? 'drums' : drums?.hits.length ? 'both' : 'take'
+    void start(what, moment)
+  }
+
+  /** Moves the bar line as little as it can be so that the beat nearest `here` is the first of a bar. It goes on playing. */
+  function oneHere() {
+    if (here === null || !listening || !timing) return
+    const ways = Array.from({ length: beatsPerBar - 1 }, (_, i) => [i + 1, -(i + 1)]).flat()
+    if (corrected) {
+      const by = oneAt(ways, (k) => fix.shiftBar(corrected, k, beatsPerBar), beatsPerBar, here)
+      if (by) void shift({ tune: fix.shiftBar(corrected, by, beatsPerBar) })
+      return
+    }
+    const l = listening
+    const read = (e: Edits) => (scrap.kind === 'tune' ? write(l, e) : scrap.kind === 'chords' ? readStrum(l.rough, e) : readBeat(l.hits, e))
+    const was = version.edits.barShift ?? 0
+    const way = oneAt(ways.map((k) => ({ ...version.edits, barShift: was + k })), read, beatsPerBar, here)
+    if (way) void shift({ barShift: way.barShift })
+  }
 
   const change = (work: () => void) =>
     attempt(async () => {
@@ -439,6 +488,7 @@
           if (mine !== sounding) return
           playing = null
           tick = null
+          cursor = null
           heard = null
         },
         resume === undefined ? (begin ?? 0) : Math.max(0, heardAt(warp, resume) / rate + early),
@@ -447,8 +497,11 @@
       heard = now
       const follow = () => {
         if (playing !== what || heard !== now) return
-        const at = place(now.position())
+        const position = now.position()
+        const at = place(position)
         tick = at !== null && at >= 0 ? at : null
+        // Only the written tune or chords play without the recording, from their first note.
+        cursor = what === 'tune' && scrap.kind !== 'beat' ? (tick !== null && timing ? timeAt(timing.beats, timing.tempo, tick) : null) : momentAt(warp, (position - early) * rate)
         requestAnimationFrame(follow)
       }
       follow()
@@ -501,6 +554,23 @@
         <button aria-label="Start a beat later in the bar" onclick={() => moveBarLine(1)}>→</button>
       </div>
     </div>
+  {/if}
+{/snippet}
+
+{#snippet drawn()}
+  {#if editing && picture}
+    {#key recordingId}
+      <TakePicture
+        load={() => peaksOfRecording(recordingId)} length={seconds} lines={picture.lines} heard={picture.starts}
+        strokes={picture.strokes} chords={picture.chords} now={cursor} {marked} onpick={pickAt}
+      >
+        {#if timing}
+          <button onclick={oneHere} disabled={here === null || isOne} title="Move the bar line so that the beat nearest where it plays, or where you tapped, is the first of a bar">
+            {isOne ? 'That beat is the one' : 'The one is here'}
+          </button>
+        {/if}
+      </TakePicture>
+    {/key}
   {/if}
 {/snippet}
 
@@ -675,6 +745,7 @@
       <p class="muted">No drums are written out, as this take has too few hits in it to find a beat. It is kept and can be played.</p>
     {:else}
       {@render howRead(null)}
+      {@render drawn()}
       {#if showSheet}
         <section class="music" aria-label="Drums">
           <Drums
@@ -704,6 +775,7 @@
       <p class="muted">No chords are written out, as this take has too few strokes in it to find a beat. It is kept and can be played.</p>
     {:else}
       {@render howRead(sheet)}
+      {@render drawn()}
       {#if !sheet.chords.length}
         <p class="muted">{version.edits.chords ? 'Every chord has been left out.' : 'No chords could be made out in this take.'}</p>
       {/if}
@@ -739,6 +811,7 @@
     <p class="warn">No tune could be made out in this take. It may be very quiet, or have several notes sounding at once.</p>
   {:else}
     {@render howRead(sheet)}
+    {@render drawn()}
     {#if showSheet}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="music" onkeydown={onkey}>

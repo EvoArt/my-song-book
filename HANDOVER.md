@@ -7,7 +7,13 @@ Rewrite it when you finish, so it never describes an older state.
 
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
-  built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+  built and checked without one, and keep "Waiting on the user", below, as the list they can start from. From 2026-12-18 they are
+  trying it, and what gets in their way comes before the list under "Next".
+* On 2026-12-18 the user started trying it on the laptop (`npm run dev`), with a strum of their own and drums made up for it. The
+  first thing they said: lining the drums up with the chords was hard, because nothing showed where the strums were. So the next piece
+  was a picture of the take on its card, below.
+* 0.19.0: that picture, and a scrap's page saved as MusicXML for score programs. Made on `main`, as nothing else was in progress. The
+  user asked for the next piece of work and its release. Nothing they reported is waiting.
 * 0.18.0: the mixer, on the Try page: solo, side, bass, middle and treble, evening out, a room, and a level for made-up drums. Made on
   `main`, as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.17.0: drums made up for a tune or a strum, following its beat and accents, and a bar of a beat repeated over the rest. Made on
@@ -513,13 +519,77 @@ puts the strum to the left and the tune in the room, plays it, saves it and read
 file and the WAV have only the tune. Screenshots looked at. Sync was not changed, and the long random test of it was not run. Not tried:
 Android, and any human ear.
 
+## What 0.19.0 came to: the take drawn out, and scores
+
+The take drawn out:
+
+
+* On a scrap's card, when "Edit" is on, under how it is read: a strip with the recording's peaks (the loudest sample in each 10 ms,
+  against the take's loudest, so that a quiet take is as tall as a loud one, and not in dB, which drew every stroke of a ringing strum
+  at full height), a mark where each strum, note or hit was heard to
+  start, the beats and numbered bar lines it is read by, the chords at their places, and drums (made up, or a beat's own) in three
+  lanes, hats at the top as on the page. A red cursor follows what plays.
+* Everything is at moments of the recording as it was made (`picture.ts`), whatever its speed or warp, so nothing there has to know
+  about either.
+* − and + zoom it, up to 32 times, and it scrolls to keep the cursor in view. Tapping it plays from there, with the drums if there are
+  any, and leaves a dashed mark.
+* "The one is here" moves the bar line as little as it can so that the beat nearest the cursor, or the mark, is the first of a bar. It
+  goes through `barShift` as the arrows do, or through `shiftBar` for a corrected tune, and goes on playing. Each reader puts the bar
+  line its own way, so it tries a beat at a time through the take's own reader (`oneAt`) instead of working the sign out.
+* The peaks are read from the recording once it is in view, and a few dozen are kept (`peaksOfRecording`), so a song page does not
+  read every recording at once.
+
+Known and left alone:
+
+* There is nothing for a beat found half a beat off (the "and"s taken for beats). The picture shows it. Half and Double do not
+  choose which half.
+* The strip is drawn whole, which a canvas allows up to 30 000 pixels across. A very long take is zoomed in less far.
+
+How it was checked: `npm test` (`test/picture.test.ts`: the peaks, the columns, the beat lines, and the one put where it is asked for
+through the readers of a strum, a hum, a beat and a corrected tune), `npm run check`, and `npm run e2e`, which on the strum with drums
+finds the picture drawn and labelled, plays from a tap with the cursor there, zooms, puts the one where it was tapped, finds the chords
+moved, and undoes it. Screenshots looked at. Not tried: Android, and whether it helps the user with their own strum.
+
+Scores:
+
+* "Score (MusicXML)" on a scrap's page, after WAV and MIDI. `musicxml.ts` has `scoreOf`, which works out the page as the card does, and
+  `musicXml`, which writes it. `giveScore` in `platform/export.ts` saves it, through the share menu on Android. The file ends `.musicxml`.
+* A tune is one part, "Guitar", with two staves: notation in a treble clef an octave down, as guitar music is written, and tab, with the
+  capo on it and the frets counted from it, as alphaTab draws them. Notes are spelt in the key with `spell` (`chords.ts`, which chord
+  names now use too), split as `splitLength` splits them for the page, and tied across bar lines and chord changes. Chords are named
+  above as they sound, each with a diagram of the shape the card shows, drawn above the capo, and "Capo n" is written at the start.
+* A strum's chords are written as those shapes, held until the next chord, in notation and tab, with names and diagrams above.
+* Drums, a beat's own or made up for a tune or a strum, are a part of their own, "Drums", with as many bars: kick, snare and closed hat,
+  hats with crosses, hits that fall together as one chord, each as long as the gap after it within the bar. How hard each was hit is in
+  `dynamics`, as the MIDI file has it.
+* One tempo, the take's own times its speed, and its beats in a bar. Nothing before the first bar line, as on the page.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* One scrap at a time. A trial has no one page: its scraps need not share a key, a tempo or bar lines, and the MIDI file is for that.
+* A hummed tune is written for guitar, as the card shows it, not for a voice.
+* Diagrams show the shape above the capo, as printed music does, while the names say what sounds. The page's "E (D)" has no place in
+  a chord symbol, so a score program shows "E" with a D shape under it.
+* Drums are one voice, stems up, rather than hands above and feet below.
+
+Known and left alone:
+
+* The words of a scrap are not in it. They are not tied to notes.
+* A note that cannot be fingered is kept in the notation and is a rest in the tab. The card has a rest in both. Since the tune is moved
+  by octaves to fit the neck, that is rare.
+* Triplets and swing are written as sixteenths, as on the page.
+
+How it was checked: `npm test` (`test/musicxml.test.ts`: pages written by hand, and a synthetic hum, strum and beat through `scoreOf`,
+read back with alphaTab's importer by `test/support/musicxml.ts`), xmllint against the MusicXML schema, and music21 in a scratch venv,
+on four files. `npm run e2e` saves the score of the tune with chords and of the strum with drums made up for it, and reads them back.
+Not tried: MuseScore or any score program a person uses, Android's share menu with this file.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly.
-2. MP3 needs an encoder, and a licence looked at. After that, M4 is done.
-3. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a meter.
+1. MP3 needs an encoder, and a licence looked at. After that, M4 is done.
+2. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a meter.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
@@ -563,6 +633,8 @@ Notes and chords:
 8. Whether drums made up for a real hum or strum keep with it, which styles are worth keeping, and whether the extra kicks and fills
    sound like a drummer or like a mistake.
 9. How the mixer sounds: whether the room is a room, whether "Even out" helps a hum, and whether the tone steps are big enough.
+10. Whether the picture of a take makes it easy to line the drums up with their own strum, and what was still hard.
+11. Whether a saved score opens in the user's own score program, and whether its notation, tab, chord diagrams and drums look right there.
 
 ## Small traps
 
