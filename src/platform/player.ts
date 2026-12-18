@@ -11,6 +11,8 @@ import { heardAt, speeds, type Warp } from '../core/music/grid'
 
 export interface Layer {
   samples: Float32Array<ArrayBuffer>
+  /** The right side, for a layer in stereo, with `samples` the left. Only for one that is not shifted. */
+  right?: Float32Array<ArrayBuffer>
   sampleRate: number
   gain?: number
   shift?: Shift
@@ -172,8 +174,9 @@ export async function play(layers: Layer[], onEnd: () => void, from = 0): Promis
       void schedule(node, layer, at, from)
       end = Math.max(end, at + Math.max(0, seconds - from))
     } else {
-      const buffer = ctx.createBuffer(1, layer.samples.length, layer.sampleRate)
+      const buffer = ctx.createBuffer(layer.right ? 2 : 1, layer.samples.length, layer.sampleRate)
       buffer.copyToChannel(layer.samples, 0)
+      if (layer.right) buffer.copyToChannel(layer.right, 1)
       const source = ctx.createBufferSource()
       source.buffer = buffer
       source.connect(gain)

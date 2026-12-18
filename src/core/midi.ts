@@ -21,6 +21,8 @@ export interface MidiTrack {
   channel: number
   /** General MIDI instrument, 0 to 127. Left out for drums. */
   program?: number
+  /** From −1 for the left to 1 for the right. Left out for the middle, and for drums, which share a channel. */
+  pan?: number
   notes: MidiNote[]
 }
 
@@ -81,9 +83,10 @@ export function encodeMidi(song: MidiSong): Uint8Array<ArrayBuffer> {
   }
   if (song.key) first.push({ tick: 0, order: 1, bytes: meta(0x59, [song.key.sharps & 0xff, song.key.minor ? 1 : 0]) })
 
-  const tracks = song.tracks.map(({ name, channel, program, notes }) => {
+  const tracks = song.tracks.map(({ name, channel, program, pan, notes }) => {
     const events: Event[] = [{ tick: 0, order: 0, bytes: meta(0x03, text(name)) }]
     if (program !== undefined) events.push({ tick: 0, order: 1, bytes: [0xc0 | channel, clamp(program, 0, 127)] })
+    if (pan) events.push({ tick: 0, order: 1, bytes: [0xb0 | channel, 10, clamp(64 + 64 * pan, 0, 127)] })
     for (const n of notes) {
       const tick = Math.max(0, Math.round(n.tick))
       const pitch = clamp(n.pitch, 0, 127)

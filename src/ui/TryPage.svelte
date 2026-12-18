@@ -7,9 +7,10 @@
   import { anyOther } from '../core/recall'
   import { same } from '../core/same'
   import { writtenOf, type Written } from '../core/export'
+  import { audible } from '../core/mixer'
   import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
   import type { Listening } from '../core/transcribe'
-  import { AS_NEEDED, carryOn, layOut, lengthOf, type Fit, type Piece, type Placed } from '../core/trial'
+  import { AS_NEEDED, carryOn, layOut, lengthOf, newPiece, type Fit, type Piece, type Placed } from '../core/trial'
   import { giveMidi, giveSound, type Outgoing } from '../platform/export'
   import { listenTo } from '../platform/listener'
   import { mixTrial, sourceOf, type Source } from '../platform/mix'
@@ -118,6 +119,8 @@
     await save(scrapOf(tune.scrapId)!)
   })
   const total = $derived(lengthOf(placed))
+  /** Whether a piece is heard: not silent, and soloed if any is. */
+  const isHeard = $derived(audible(pieces))
   const listening = $derived(pieces.some((p) => heardOf(p) === undefined))
 
   // One row of the picture for each layer sounding at once.
@@ -151,14 +154,14 @@
     const sampleRate = book.recordings[sources.get(laid[0].piece.id)!.recordingId].sampleRate
     busy = true
     try {
-      const samples = await mixTrial(laid, sources, sampleRate)
+      const { left, right } = await mixTrial(laid, sources, sampleRate)
       if (mine !== turn) return
-      const now = await play([{ samples, sampleRate }], () => {
+      const now = await play([{ samples: left, right: right === left ? undefined : right, sampleRate }], () => {
         if (mine === turn) playing = null
       }, from())
       if (mine !== turn) return
       playing = { laid, now }
-      attend(...laid.filter((p) => p.piece.volume).map((p) => p.piece.scrapId))
+      attend(...laid.filter((p) => isHeard(p.piece)).map((p) => p.piece.scrapId))
       follow(mine)
     } finally {
       if (mine === turn) busy = false
@@ -264,6 +267,19 @@
     await forgetArrangement(kept)
   })
 
+  const TONE = [['low', 'Bass'], ['mid', 'Middle'], ['high', 'Treble']] as const
+  const { pan, low, mid, high, even, room, drumLevel } = newPiece('', '')
+  /** A piece that the mix leaves as it is. */
+  const PLAIN = { pan, low, mid, high, even, room, drumLevel }
+  const sideOf = (pan: number) => (pan === 0 ? 'Middle' : `${Math.round(Math.abs(pan) * 100)}% ${pan < 0 ? 'left' : 'right'}`)
+  /** What the mix does to a piece, in a few words, or nothing if it leaves it alone. */
+  const mixSays = (p: Piece) => [
+    p.pan && (p.pan < 0 ? 'left' : 'right'),
+    TONE.filter(([band]) => p[band]).map(([band, label]) => `${label.toLowerCase()} ${signed(p[band])}`).join(', '),
+    p.even && 'evened out',
+    p.room && 'in the room',
+    p.drumLevel !== 1 && sources.get(p.id)?.under && `drums at ${Math.round(p.drumLevel * 100)}%`,
+  ].filter(Boolean).join(', ')
   const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0')
   /** What it was recorded over, if it is on top of that, and so goes where that goes. */
   const playedOver = (p: Piece): Piece | null => {
@@ -347,7 +363,7 @@
         <div class="picture" style:height="{height * 34 + 6}px" onclick={seek} title="Play from here">
           {#each placed as p (p.piece.id)}
             <span
-              class="block" class:lead={p.piece.id === leadId} class:silent={!p.piece.volume}
+              class="block" class:lead={p.piece.id === leadId} class:silent={!isHeard(p.piece)}
               style:left="{(p.start / total) * 100}%" style:width="{((p.end - p.start) / total) * 100}%" style:top="{(rows.get(p.piece.id) ?? 0) * 34 + 4}px"
             >
               {#each p.passes.slice(1) as zero, n (n)}<i style:left="{((zero - p.passes[0]) / (p.end - p.start)) * 100}%"></i>{/each}
@@ -417,6 +433,9 @@
           {/if}
           <button aria-pressed={p.times !== 1} title={hasCompany(p) ? 'Again and again, for as long as the others play' : 'More than once'} onclick={() => goRound(p)}>Go round</button>
           <button aria-pressed={!p.volume} onclick={() => set(p, { volume: p.volume ? 0 : 1 })}>Silent</button>
+          {#if pieces.length > 1}
+            <button aria-pressed={p.solo} title="Hear only this, and any other with Solo on" onclick={() => set(p, { solo: !p.solo })}>Solo</button>
+          {/if}
           {#if pieces.length > 1}
             {#if p.id === leadId}
               <span class="small muted">The others are fitted to this one</span>
@@ -497,10 +516,46 @@
                   </select>
                 </label>
               {/if}
+            </div>
+          </details>
+          <details>
+            <summary>Mix{mixSays(p) ? ` · ${mixSays(p)}` : ''}</summary>
+            <div class="nudges">
               <label>
                 <span>Loudness</span>
                 <input type="range" min="0" max="2" step="0.1" value={p.volume} onchange={(e) => set(p, { volume: Number(e.currentTarget.value) })} />
+                <output>{Math.round(p.volume * 100)}%</output>
               </label>
+              <label>
+                <span>Where</span>
+                <input type="range" min="-1" max="1" step="0.25" value={p.pan} aria-label="Left or right" onchange={(e) => set(p, { pan: Number(e.currentTarget.value) })} />
+                <output>{sideOf(p.pan)}</output>
+              </label>
+              {#each TONE as [band, label] (band)}
+                <label>
+                  <span>{label}</span>
+                  <input type="range" min="-12" max="12" step="3" value={p[band]} aria-label={label} onchange={(e) => set(p, { [band]: Number(e.currentTarget.value) })} />
+                  <output>{signed(p[band])} dB</output>
+                </label>
+              {/each}
+              <label>
+                <span>Even out</span>
+                <input type="range" min="0" max="1" step="0.25" value={p.even} aria-label="Even out" title="Brings the quiet parts up towards the loud ones" onchange={(e) => set(p, { even: Number(e.currentTarget.value) })} />
+                <output>{Math.round(p.even * 100)}%</output>
+              </label>
+              <label>
+                <span>Room</span>
+                <input type="range" min="0" max="1" step="0.25" value={p.room} aria-label="Room" title="How much of it rings on in a room, which all of them share" onchange={(e) => set(p, { room: Number(e.currentTarget.value) })} />
+                <output>{Math.round(p.room * 100)}%</output>
+              </label>
+              {#if sources.get(p.id)?.under}
+                <label>
+                  <span>Its drums</span>
+                  <input type="range" min="0" max="2" step="0.1" value={p.drumLevel} aria-label="Loudness of its drums" onchange={(e) => set(p, { drumLevel: Number(e.currentTarget.value) })} />
+                  <output>{Math.round(p.drumLevel * 100)}%</output>
+                </label>
+              {/if}
+              <div><button onclick={() => set(p, { ...PLAIN, volume: 1 })} disabled={!mixSays(p) && p.volume === 1}>As it was recorded</button></div>
             </div>
           </details>
         {/if}

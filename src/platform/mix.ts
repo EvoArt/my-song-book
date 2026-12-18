@@ -10,7 +10,8 @@ import type { Retune } from '../core/dsp/retune'
 import type { Edits, Id, RecordingInfo, ScrapKind, Shift } from '../core/model'
 import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
 import { retuneOf, strokesOf, strokesUnder, type Listening } from '../core/transcribe'
-import { mixDown, traitsOf, trim, type Placed, type Traits } from '../core/trial'
+import { audible, mixTracks, type Stereo, type Track } from '../core/mixer'
+import { traitsOf, trim, type Placed, type Traits } from '../core/trial'
 import { soundOf } from './listener'
 import { atRate, isShifted, render } from './player'
 
@@ -71,21 +72,23 @@ export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { 
  * `sources` goes by piece. With `keep`, what is worked out here is what is kept for next time, in place of what was. Without
  * it, as for saving a scrap to a file, what the bench has worked out is used if it can be and left alone.
  */
-export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number, keep = true): Promise<Float32Array<ArrayBuffer>> {
+export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number, keep = true): Promise<Stereo> {
   const kept: typeof ready = new Map()
-  const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
+  const heard = audible(placed.map((p) => p.piece))
+  const tracks = placed.filter((p) => heard(p.piece)).map(async (p): Promise<Track> => {
     const { recordingId, peak, voice, traits, retune, strokes, under } = sources.get(p.piece.id)!
+    const mix = p.piece
     // Quick to make, and so made for wherever each stroke is to fall.
     const kit = (strokes: Stroke[], gain: number) => p.passes.map((zero, i) => {
       const { strokes: heard, before } = strokesHeard(strokes, p.warps[i], p.shift.rate)
-      return { samples: renderKit(heard, sampleRate), at: zero - before, gain: p.piece.volume * gain }
+      return { samples: renderKit(heard, sampleRate), at: zero - before, gain }
     })
-    if (strokes) return kit(strokes, PEAK)
+    if (strokes) return { parts: kit(strokes, PEAK), drums: [], mix }
     const drums = under ? kit(under, PEAK * UNDER) : []
-    const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
+    const gain = Math.min(MOST_GAIN, PEAK / (peak || 1))
     const [first, last] = [momentAt(traits.warp, traits.from), momentAt(traits.warp, traits.to)]
     // Following a beat that is not steady, it is moved differently each time round. If not, one is made and used again.
-    return Promise.all(p.passes.map(async (zero, i) => {
+    const parts = await Promise.all(p.passes.map(async (zero, i) => {
       const warp = p.warps[i].map(({ from, to }) => ({ from: round(from), to: round(to) }))
       const key = JSON.stringify([recordingId, p.shift, voice, first, last, sampleRate, warp, retune])
       const job = kept.get(key) ?? ready.get(key) ?? inTurn(async () => {
@@ -96,14 +99,15 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
       kept.set(key, job)
       const { samples, from } = await job
       return { samples, at: zero + heardAt(warp, from) / p.shift.rate, gain }
-    })).then((sound) => [...sound, ...drums])
+    }))
+    return { parts, drums, mix }
   })
   if (keep) {
     // One that fails is not kept, or it could never be tried again.
     for (const [key, job] of kept) job.catch(() => ready.delete(key))
     ready = kept
   }
-  return mixDown((await Promise.all(parts)).flat(), sampleRate)
+  return mixTracks(await Promise.all(tracks), sampleRate)
 }
 
 /** To a tenth of a millisecond, so that two that are the same but for the arithmetic are one. */

@@ -1,7 +1,7 @@
 /** Reads a standard MIDI file back, written separately from the writer so that a mistake in one is not repeated in the other. */
 
 export interface ReadNote { tick: number; length: number; pitch: number; velocity: number; channel: number }
-export interface ReadTrack { name: string; program: number | null; notes: ReadNote[] }
+export interface ReadTrack { name: string; program: number | null; pan: number | null; notes: ReadNote[] }
 export interface ReadSong {
   format: number
   division: number
@@ -25,7 +25,7 @@ export function readMidi(bytes: Uint8Array): ReadSong {
     if (tag(at) !== 'MTrk') throw new Error(`track ${t} has no MTrk`)
     const end = at + 8 + v.getUint32(at + 4)
     at += 8
-    const track: ReadTrack = { name: '', program: null, notes: [] }
+    const track: ReadTrack = { name: '', program: null, pan: null, notes: [] }
     const open = new Map<number, { tick: number; velocity: number }>()
     let tick = 0
     let status = 0
@@ -62,6 +62,7 @@ export function readMidi(bytes: Uint8Array): ReadSong {
       }
       const [a, b] = [bytes[at], bytes[at + 1]]
       at += 2
+      if (kind === 0xb0 && a === 10) track.pan = b
       const key = channel * 128 + a
       if (kind === 0x90 && b > 0) {
         if (open.has(key)) throw new Error(`note ${a} started twice at ${tick}`)

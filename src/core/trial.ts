@@ -42,6 +42,20 @@ export interface Piece {
   seconds: number
   /** 0 is silent, 1 is as loud as the rest. */
   volume: number
+  /** Only those soloed are heard, if any are. */
+  solo: boolean
+  /** Where it is heard, from −1 for the left to 1 for the right. */
+  pan: number
+  /** Bass, middle and treble, in dB up or down (`Tone`). */
+  low: number
+  mid: number
+  high: number
+  /** How far loud and quiet are evened out, from 0 to 1. */
+  even: number
+  /** How much of it is heard in the room, from 0 to 1. */
+  room: number
+  /** How loud drums made up for it are, 1 being as they are made. */
+  drumLevel: number
   /** How often it plays, one time straight after another. `AS_NEEDED` is for as long as those it plays with. */
   times: number
   /** Beats added to each time round, or taken off, when the guess at how long one is was wrong. */
@@ -74,6 +88,7 @@ export interface Trial {
 export const newPiece = (id: Id, scrapId: Id, fitted = false): Piece => ({
   id, scrapId, versionId: null, role: '', over: false, fit: { key: fitted, speed: fitted, start: fitted, beat: fitted },
   semitones: 0, speed: 1, beats: 0, seconds: 0, volume: 1, times: 1, roundBeats: 0, along: null,
+  solo: false, pan: 0, low: 0, mid: 0, high: 0, even: 0, room: 0, drumLevel: 1,
 })
 
 const filled = (p: Piece): Piece => {

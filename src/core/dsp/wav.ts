@@ -1,4 +1,4 @@
-/** 16-bit mono WAV, in and out, plus the float/int conversions everything shares. */
+/** 16-bit WAV, in and out, plus the float/int conversions everything shares. */
 
 export function toInt16(x: Float32Array): Int16Array<ArrayBuffer> {
   const out = new Int16Array(x.length)
@@ -12,7 +12,8 @@ export function toFloat(x: Int16Array): Float32Array<ArrayBuffer> {
   return out
 }
 
-export function encodeWav(pcm: Int16Array, sampleRate: number): Uint8Array<ArrayBuffer> {
+/** `pcm` has its channels interleaved, left first. */
+export function encodeWav(pcm: Int16Array, sampleRate: number, channels = 1): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(44 + pcm.length * 2)
   const v = new DataView(out.buffer)
   const tag = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)))
@@ -21,10 +22,10 @@ export function encodeWav(pcm: Int16Array, sampleRate: number): Uint8Array<Array
   tag(8, 'WAVEfmt ')
   v.setUint32(16, 16, true)
   v.setUint16(20, 1, true)
-  v.setUint16(22, 1, true)
+  v.setUint16(22, channels, true)
   v.setUint32(24, sampleRate, true)
-  v.setUint32(28, sampleRate * 2, true)
-  v.setUint16(32, 2, true)
+  v.setUint32(28, sampleRate * 2 * channels, true)
+  v.setUint16(32, 2 * channels, true)
   v.setUint16(34, 16, true)
   tag(36, 'data')
   v.setUint32(40, pcm.length * 2, true)
@@ -32,8 +33,17 @@ export function encodeWav(pcm: Int16Array, sampleRate: number): Uint8Array<Array
   return out
 }
 
-/** Reads PCM WAV, folding any channels to mono. Chunks are walked: `data` is not always at byte 44. */
+/** Reads PCM WAV, folding any channels to mono. */
 export function decodeWav(bytes: Uint8Array): { pcm: Int16Array<ArrayBuffer>; sampleRate: number } {
+  const { sides, sampleRate } = decodeSides(bytes)
+  if (sides.length === 1) return { pcm: sides[0], sampleRate }
+  const pcm = new Int16Array(sides[0].length)
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(sides.reduce((sum, side) => sum + side[i], 0) / sides.length)
+  return { pcm, sampleRate }
+}
+
+/** Reads PCM WAV, each channel by itself. Chunks are walked: `data` is not always at byte 44. */
+export function decodeSides(bytes: Uint8Array): { sides: Int16Array<ArrayBuffer>[]; sampleRate: number } {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
   if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('Not a WAV file')
@@ -48,13 +58,11 @@ export function decodeWav(bytes: Uint8Array): { pcm: Int16Array<ArrayBuffer>; sa
       if (bits !== 16) throw new Error(`Only 16-bit WAV is supported, this is ${bits}-bit`)
     } else if (tag(at) === 'data') {
       const frames = Math.floor(Math.min(size, bytes.length - at - 8) / (2 * channels))
-      const pcm = new Int16Array(frames)
+      const sides = Array.from({ length: channels }, () => new Int16Array(frames))
       for (let i = 0; i < frames; i++) {
-        let sum = 0
-        for (let c = 0; c < channels; c++) sum += v.getInt16(at + 8 + (i * channels + c) * 2, true)
-        pcm[i] = Math.round(sum / channels)
+        for (let c = 0; c < channels; c++) sides[c][i] = v.getInt16(at + 8 + (i * channels + c) * 2, true)
       }
-      return { pcm, sampleRate }
+      return { sides, sampleRate }
     }
     at += 8 + size + (size & 1)
   }

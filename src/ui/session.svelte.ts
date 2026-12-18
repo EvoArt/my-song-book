@@ -5,6 +5,7 @@ import { activeVersion, newId, type Id, type Pulse, type Scrap, type Version } f
 import { layOut, newPiece, type Piece, type Traits, type Trial } from '../core/trial'
 import { knownLag } from '../platform/lag'
 import { listenTo } from '../platform/listener'
+import { audible, monoOf } from '../core/mixer'
 import { mixTrial, sourceOf, type Source } from '../platform/mix'
 import type { Take } from '../platform/recorder'
 import { attend } from './recall.svelte'
@@ -81,8 +82,8 @@ export async function overTrial(trial: Trial, { jam, onto }: { jam: boolean; ont
   if (!placed.length) throw new Error('Its recording is not on this device. If it was made on another one, it may still be on its way.')
   if (jam) placed = layOut({ ...trial, pieces: [{ ...trial.pieces[0], times: roundsToJam(placed) }] }, traits)
   const { sampleRate } = book.recordings[sources.get(placed[0].piece.id)!.recordingId]
-  const backing = trialBacking(await mixTrial(placed, sources, sampleRate), sampleRate, countIn(placed, traits))
-  attend(...placed.filter((p) => p.piece.volume).map((p) => p.piece.scrapId))
+  const backing = trialBacking(monoOf(await mixTrial(placed, sources, sampleRate)), sampleRate, countIn(placed, traits))
+  attend(...placed.filter((p) => audible(trial.pieces)(p.piece)).map((p) => p.piece.scrapId))
 
   return {
     backing, over: scrapOf(placed[0].piece.scrapId) ?? null,

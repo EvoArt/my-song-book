@@ -8,6 +8,8 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.18.0: the mixer, on the Try page: solo, side, bass, middle and treble, evening out, a room, and a level for made-up drums. Made on
+  `main`, as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.17.0: drums made up for a tune or a strum, following its beat and accents, and a bar of a beat repeated over the rest. Made on
   `main`, as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.16.0: a scrap or a trial is saved as a WAV and a MIDI file, in time with each other, the first of M4's exports. Made on `main`,
@@ -473,14 +475,51 @@ while they play, repeats a bar, plays them after a reload, plays them in a trial
 the recorded beat. Screenshots looked at. Sync was not changed, and the long random test of it was not run. Not tried: Android, and any
 human ear.
 
+## What 0.18.0 came to: the mixer
+
+* Each piece on the Try page has "Mix", beside "Adjust": loudness (moved there), where it is between left and right, bass, middle and
+  treble (±12 dB in steps of 3, at 200 Hz, 1 kHz and 4 kHz), "Even out" (a compressor with one knob), "Room" (how much goes into a
+  reverb all the pieces share), "Its drums" when drums were made up for it, and "As it was recorded". "Solo" is beside "Silent". The
+  summary line says what is set, so a closed one still shows it.
+* The settings are new fields on `Piece`, filled in by `whole` for arrangements kept before. Sync and song files carry them as part of
+  the layout, without any change. A device on 0.17.0 keeps them and plays the arrangement without them.
+* `mixer.ts` takes the place of `mixDown` for trials (`mixDown` is still there, for the measuring tools and their tests). Each piece is
+  summed, toned and evened out by itself, then placed between the speakers and sent to the room. Its made-up drums follow its level,
+  side and room, but not its tone or evening out. A piece with no tone or evening out goes straight in, so a plain trial costs what it
+  did. The room is Freeverb's tunings, worked out at about 16 kHz and only over the stretch where something was sent in.
+* Evening out turns down by what is coming 5 ms later, as it can offline, and then brings the piece back up to its own peak. So the
+  quiet parts come up. The amount moves the threshold (down to 30 dB under the peak) and the ratio (up to 6:1) together.
+* Stereo: the player plays a layer with two sides, the WAV has two channels when the mix has, and the MIDI file has a pan on each
+  tune and chord track. Drum tracks get none, as they share channel 10.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The mix is on the trial, not on a take, unlike made-up drums. A take's tone does not follow it to another trial.
+* One room for all, of one size. The amount of it is the only setting.
+* A piece in the middle is as loud on each side as it was in mono, which puts one all the way to the side 3 dB up.
+* Made-up drums are not toned or evened out with the take they go with.
+* "As they were" leaves the mix alone. "As it was recorded", in "Mix", leaves solo alone.
+
+Known and left alone:
+
+* While recording along, what is in the headphones is folded to mono. The side and the room are lost there.
+* Every change mixes the whole trial again, room and all. Fine for a minute of trial on the laptop. A three-minute one with all of it on
+  takes 4 s on the laptop, and more on a phone.
+* Range sliders that start in the middle (side, tone) are drawn filled from the left, as the others are.
+* There is no meter, and no mix for one scrap by itself. A scrap's own page plays it plain.
+
+How it was checked: `npm test` (`test/mixer.test.ts`, and the MIDI tests for solo and pan), `npm run check`, and `npm run e2e`, which now
+puts the strum to the left and the tune in the room, plays it, saves it and reads both sides back, then solos the tune and finds the MIDI
+file and the WAV have only the tune. Screenshots looked at. Sync was not changed, and the long random test of it was not run. Not tried:
+Android, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already. Pan would make the WAV stereo. A level for
-   made-up drums apart from their take's would go here too.
-2. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly. MP3 needs an encoder, and a
-   licence looked at.
+1. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly.
+2. MP3 needs an encoder, and a licence looked at. After that, M4 is done.
+3. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a meter.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
@@ -523,6 +562,7 @@ Notes and chords:
    on the phone.
 8. Whether drums made up for a real hum or strum keep with it, which styles are worth keeping, and whether the extra kicks and fills
    sound like a drummer or like a mistake.
+9. How the mixer sounds: whether the room is a room, whether "Even out" helps a hum, and whether the tone steps are big enough.
 
 ## Small traps
 

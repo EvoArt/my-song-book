@@ -5,6 +5,7 @@
 
 import { fileName, midiOf, writtenOf, type Written } from '../core/export'
 import { encodeMidi } from '../core/midi'
+import { interleave } from '../core/mixer'
 import { toInt16, toPeak, encodeWav } from '../core/dsp/wav'
 import type { Id, RecordingInfo, ScrapKind, Version } from '../core/model'
 import { layOut, newPiece, type Placed } from '../core/trial'
@@ -24,11 +25,15 @@ export interface Outgoing {
   sampleRate: number
 }
 
-/** The sound, as loud as it will go without clipping, at the sample rate of the first recording in it. */
+/**
+ * The sound, as loud as it will go without clipping, at the sample rate of the first recording in it. In stereo if anything
+ * in it is moved to one side or put in the room.
+ */
 export async function giveSound(out: Outgoing): Promise<void> {
-  const samples = await mixTrial(out.placed, out.sources, out.sampleRate, false)
-  if (!samples.length) throw new Error('There is nothing to hear in it.')
-  await giveFile(fileName(out.name, 'wav'), encodeWav(toInt16(toPeak(samples)), out.sampleRate), 'audio/wav')
+  const mix = await mixTrial(out.placed, out.sources, out.sampleRate, false)
+  if (!mix.left.length) throw new Error('There is nothing to hear in it.')
+  const stereo = mix.left !== mix.right
+  await giveFile(fileName(out.name, 'wav'), encodeWav(toInt16(toPeak(stereo ? interleave(mix) : mix.left)), out.sampleRate, stereo ? 2 : 1), 'audio/wav')
 }
 
 /** The tunes, chords and drums, each piece where it is heard. */

@@ -156,6 +156,13 @@ describe('a trial as MIDI', () => {
     expect(empty.tracks).toEqual([])
     expect(readMidi(encodeMidi(empty)).tempos).toEqual([{ tick: 0, bpm: 120 }])
   })
+  test('with one soloed, only that one is written, on the side it is heard', () => {
+    const takes: Record<string, Take> = { hum: { tempo: 100, beats: 4, notes: [[0, 60]] }, other: { tempo: 100, beats: 4, notes: [[0, 64]], chords: [[0, 0]] } }
+    expect(midi(takes, { other: { solo: true } }).read.tracks.map((t) => t.name)).toEqual(['other', 'other (chords)'])
+    const { read } = midi(takes, { hum: { pan: -1 }, other: { pan: 0.5 } })
+    expect(read.tracks.map((t) => t.pan)).toEqual([0, 96, 96])
+    expect(midi(takes).read.tracks.map((t) => t.pan)).toEqual([null, null, null])
+  })
 })
 
 describe('from the sound to the file', () => {

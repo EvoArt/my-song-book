@@ -18,6 +18,7 @@ import { pc, signatureOf } from './music/key'
 import { tickAt, timeAt } from './music/rhythm'
 import { strummed } from './music/shapes'
 import { backingOf, write, type Listening } from './transcribe'
+import { audible } from './mixer'
 import type { Placed } from './trial'
 
 /** What is written out for a scrap, as it was sung or played: beats as recorded, and pitches before any shift. */
@@ -128,10 +129,11 @@ function clockOf(guide: Placed | undefined, written: Written | undefined): Clock
 
 /**
  * A trial as a MIDI file. `written` and `names` go by piece; a piece with nothing written is left out, and so is one that is
- * silent. The lead is the piece the others are fitted to.
+ * not heard. Each is on the side it is heard on. The lead is the piece the others are fitted to.
  */
 export function midiOf(name: string, placed: Placed[], written: ReadonlyMap<Id, Written>, names: ReadonlyMap<Id, string>, leadId: Id | null): MidiSong {
-  const heard = placed.filter((p) => p.piece.volume > 0 && written.has(p.piece.id))
+  const isHeard = audible(placed.map((p) => p.piece))
+  const heard = placed.filter((p) => isHeard(p.piece) && written.has(p.piece.id))
   const lead = placed.find((p) => p.piece.id === leadId) ?? placed[0]
   const guide = [lead, ...heard].find((p) => p && p.tempo !== null && written.get(p.piece.id)?.beats.length)
   const clock = clockOf(guide, guide && written.get(guide.piece.id))
@@ -161,14 +163,15 @@ export function midiOf(name: string, placed: Placed[], written: ReadonlyMap<Id, 
     }
 
     const notes = p.passes.flatMap((_, k) => w.notes.filter((n) => keeps(n.tick, k)).flatMap((n) => note(at(n.tick, k), at(n.tick + n.length, k), n.pitch + up, 90)))
-    if (notes.length) tracks.push({ name: label, channel: nextChannel(), program: PIANO, notes })
+    const pan = p.piece.pan || undefined
+    if (notes.length) tracks.push({ name: label, channel: nextChannel(), program: PIANO, pan, notes })
 
     const chords = p.passes.flatMap((_, k) => w.chords.flatMap((c, i) => {
       if (!keeps(c.tick, k)) return []
       const stop = Math.min(w.chords[i + 1]?.tick ?? w.end, k < last && round !== null ? round : Infinity)
       return strummed({ root: pc(c.root + up), quality: c.quality }).flatMap((pitch) => note(at(c.tick, k), at(stop, k), pitch, 70))
     }))
-    if (chords.length) tracks.push({ name: `${label} (chords)`, channel: nextChannel(), program: GUITAR, notes: chords })
+    if (chords.length) tracks.push({ name: `${label} (chords)`, channel: nextChannel(), program: GUITAR, pan, notes: chords })
 
     const drums = p.passes.flatMap((_, k) => w.drums.filter((h) => keeps(h.tick, k)).flatMap((h) => {
       const from = at(h.tick, k)

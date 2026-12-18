@@ -128,7 +128,7 @@ try {
         const { mixTrial } = await import('/src/platform/mix.ts')
         const { saveRecording } = await import('/src/platform/db.ts')
         await saveRecording({ id: 'b', createdAt: 0, sampleRate, length: pcm.length, peak: 0.5, pcm: Int16Array.from(pcm) })
-        return Array.from(await mixTrial(placed, new Map([['b', { recordingId: 'b', peak: 0.5, voice: false, traits }]]), sampleRate))
+        return Array.from((await mixTrial(placed, new Map([['b', { recordingId: 'b', peak: 0.5, voice: false, traits }]]), sampleRate)).left)
       }, { placed, traits: traits.get('b'), pcm: Array.from(toInt16(sounds.b)), sampleRate: RATE }))
       const a = traits.get('a')
       const halves = Array.from({ length: 80 }, (_, i) => placed[0].passes[0] + timeAt(a.beats, a.tempo, (i - 4) * 240))
@@ -157,7 +157,7 @@ try {
         const { mixTrial } = await import('/src/platform/mix.ts')
         const { saveRecording } = await import('/src/platform/db.ts')
         await saveRecording({ id: 'sour', createdAt: 0, sampleRate, length: pcm.length, peak: 0.5, pcm: Int16Array.from(pcm) })
-        return Array.from(await mixTrial(placed, new Map([['b', { recordingId: 'sour', peak: 0.5, voice: true, traits, retune }]]), sampleRate))
+        return Array.from((await mixTrial(placed, new Map([['b', { recordingId: 'sour', peak: 0.5, voice: true, traits, retune }]]), sampleRate)).left)
       }, { placed, traits: traits.get('b'), retune: retuneOf('tune', edits, hum), pcm: Array.from(toInt16(sour)), sampleRate: RATE }))
       const l = listen(mix, RATE)
       // Each note against the strum's own tuning.

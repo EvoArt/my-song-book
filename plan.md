@@ -169,7 +169,9 @@ agree about anything. These three come before what is left of M2, and in this or
       heard by a person)
 - [x] Save a scrap or a trial as WAV and as MIDI, the two in time with each other, everything where it is heard (0.16.0, not yet
       opened in another program by a person)
-- [ ] Mixer: level, pan, mute, solo, EQ, compression, reverb
+- [x] Mixer: level, pan, mute, solo, EQ, compression, reverb, and a level for made-up drums. On a trial's pieces, kept with an
+      arrangement, heard in the saved WAV, which is stereo when anything is to the side or in the room (0.18.0, not yet heard by a
+      person)
 - [ ] Export MP3 and MusicXML
 
 ## Risks

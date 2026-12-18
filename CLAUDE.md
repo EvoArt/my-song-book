@@ -56,7 +56,8 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/drums.ts` | A beat written out: hits sorted into kinds, what each stands for, the bar line, changes by hand |
 | `src/core/music/groove.ts` | Drums made up to go with a tune or a strum: styles written by hand, changed to follow its accents |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
-| `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
+| `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round |
+| `src/core/mixer.ts`, `dsp/effects.ts` | The mix of a trial: solo, level, side, tone, evening out, a room, stereo or not |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
 | `src/core/together.ts` | The chords of scraps that play together, and those of a strum written under a tune |
 | `src/core/compare.ts` | What sets two versions of a take apart, in words |
@@ -148,6 +149,13 @@ steady, so a riff repeated at a fixed length drifts off it.
 
 **A trial is mixed before it plays** (`mix.ts`), with shifted pieces rendered offline and kept. Live stretch nodes would cost
 a phone one each, all the time, and could not be given their starts in advance.
+
+**The mix is on a trial's pieces** (`pan`, `solo`, `low`, `mid`, `high`, `even`, `room`, `drumLevel`), never on a scrap, and goes
+through `change` like the rest. `mixTracks` does all of it in plain TypeScript, so what plays and what is saved are the same arithmetic,
+and so is what is tested. A piece in the middle is as loud on each side as it was in mono, so a trial nobody has mixed sounds as it did.
+The mix comes back as two sides, and as one array for both when nothing is to the side or in the room: then the WAV is mono. What
+plays while recording along is folded to one (`monoOf`). Use `audible` for which pieces are heard, never `volume` alone, or a soloed
+trial will be heard whole in that one place.
 
 **What plays while recording plays in the recorder's own audio context.** Only then do a take and what was in the headphones go
 by one clock. The capture worklet says at which frame the take began (`began`), and `backingAt` comes from that. `player.ts` has
@@ -369,6 +377,13 @@ estimate once and silently emptied about half of all takes.
   to 19 ms (RMS) from the beats the hum was meant to have, which is about its own 18 ms of jitter, and the bars get shorter as it speeds
   up. Under a synthetic strum that drifts by 6%, the kick is within 20 ms of the one of every bar. Pulled to the beat, they are as steady
   as the take. Whether a kick where the music leans and a fill where it breathes sound like a drummer, nobody has heard.
+
+* The mix (0.18.0, 2026-12-18): unit tests on sines and noise. Bass, middle and treble move their band by what they say, within a dB,
+  and leave the others. Evening out all the way takes a loud second and a quiet one from 20 dB apart to under 8, with the peak
+  where it was. The room, all the way in, is about 7 dB under the sound sent into it, on noise with most of its strength low down,
+  and 46 dB quieter 0.9 s after a short burst than just after it. In Edge, a strum to the left of a tune gives a stereo WAV with more
+  on the left, and a soloed tune gives a mono one. Three minutes of four pieces, every effect on, take 4 s to mix on the laptop in the
+  tests: the room 1.4 s of that, and four plain pieces 0.7. Not timed on a phone. Nobody has listened to any of it.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same
