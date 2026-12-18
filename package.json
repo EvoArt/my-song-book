@@ -1,7 +1,7 @@
 {
   "name": "my-song-book",
   "private": true,
-  "version": "0.19.0",
+  "version": "0.20.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "measure:trial": "node tools/trial.mjs",
     "measure:along": "node tools/along.mjs",
     "measure:tune": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-tune.test.ts",
+    "measure:mp3": "node tools/vitest.mjs --config tools/vitest.config.ts tools/measure-mp3.test.ts",
     "e2e": "node tools/e2e.mjs",
     "phone": "node tools/phone.mjs",
     "apk": "node tools/apk.mjs"

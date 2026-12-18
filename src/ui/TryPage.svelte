@@ -11,7 +11,7 @@
   import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
   import type { Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, newPiece, type Fit, type Piece, type Placed } from '../core/trial'
-  import { giveMidi, giveSound, type Outgoing } from '../platform/export'
+  import { giveMidi, giveMp3, giveSound, type Outgoing } from '../platform/export'
   import { listenTo } from '../platform/listener'
   import { mixTrial, sourceOf, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
@@ -169,8 +169,8 @@
   })
 
   /** What is being saved to a file, while it is made. */
-  let saving = $state<'sound' | 'midi' | null>(null)
-  const saveAs = (what: 'sound' | 'midi') => attempt(async () => {
+  let saving = $state<'sound' | 'mp3' | 'midi' | null>(null)
+  const saveAs = (what: 'sound' | 'mp3' | 'midi') => attempt(async () => {
     if (saving) return
     saving = what
     try {
@@ -186,7 +186,7 @@
         names: new Map(pieces.map((p) => [p.id, `${p.role ? `${p.role}: ` : ''}${title(scrapOf(p.scrapId)!)}`])),
         sampleRate: book.recordings[sources.get(laid[0].piece.id)!.recordingId].sampleRate,
       }
-      await (what === 'sound' ? giveSound(out) : giveMidi(out))
+      await (what === 'sound' ? giveSound(out) : what === 'mp3' ? giveMp3(out) : giveMidi(out))
     } finally {
       saving = null
     }
@@ -384,6 +384,9 @@
       <span class="small muted">Save it as</span>
       <button onclick={() => saveAs('sound')} disabled={!placed.length || listening || !!saving} title="Everything as you hear it here, mixed into one sound file">
         {saving === 'sound' ? 'Mixing…' : 'Sound (WAV)'}
+      </button>
+      <button onclick={() => saveAs('mp3')} disabled={!placed.length || listening || !!saving} title="The same mix, a fifth of the size, for sending and listening to. The WAV is the one to line up with the MIDI file">
+        {saving === 'mp3' ? 'Mixing…' : 'Sound (MP3)'}
       </button>
       <button onclick={() => saveAs('midi')} disabled={!placed.length || listening || !!saving} title="The tunes, chords and drums, each where you hear it here, to go with the sound file">
         {saving === 'midi' ? 'Writing…' : 'Music (MIDI)'}

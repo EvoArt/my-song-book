@@ -35,6 +35,7 @@ npm run measure:shift  # shifts a hum in Edge and reads it back; WAVs to listen 
 npm run measure:trial  # fits hums to strums and reads them back; mixes to listen to in .trial/
 npm run measure:tune   # pulls a synthetic hum and a real singer into tune and reads them back; WAVs in .tune/
 npm run measure:along  # records along in Edge, with a microphone that hears what is played; says how far off takes land
+npm run measure:mp3    # the app's MP3 against LAME, both read back by ffmpeg; files to listen to in .mp3/
 ```
 
 Run Vitest through these scripts. Called directly from a terminal whose path starts with a lowercase `c:` it
@@ -65,6 +66,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/arrangement.ts` | A trial that has been kept, with a name and what each scrap is in it |
 | `src/core/export.ts`, `midi.ts` | A trial, or one scrap, as a MIDI file in time with its sound file; MIDI files written |
 | `src/core/musicxml.ts` | A scrap's page as MusicXML: notation and tab, chords and their shapes, drums |
+| `src/core/dsp/mp3.ts`, `mp3tables.ts` | An MP3 encoder written here, and the fixed tables of the standard (`tools/mp3tables.mjs` made them) |
 | `src/core/recall.ts` | Which old idea to bring up, and any other idea to try with one |
 | `src/core/sync.ts`, `ledger.ts` | Keeping a shared folder and this device the same; who changed what |
 | `src/core/transcribe.ts` | The whole chain: samples → written tune |
@@ -233,6 +235,12 @@ tempo times the speed, with the key, transposing, octave and capo of the version
 unlike `midiOf`, so it is for one scrap only. Notes are written as they sound, in a treble clef an octave down, and the tab is counted
 from the capo. A strum's chords are written out as the shapes that are shown. Test it by reading it back with alphaTab's importer
 (`test/support/musicxml.ts`), never with the writer's own arithmetic.
+
+**MP3 is encoded by code written here** (`mp3.ts`), as every encoder there is to copy (LAME, shine, lamejs) is under the LGPL. The
+tables of the standard in `mp3tables.ts` were read out of PDMP3 (Unlicense) and checked against minimp3 (CC0) by `tools/mp3tables.mjs`.
+Never take code or tables from LAME, shine or ffmpeg. LAME is used only by `measure:mp3`, through ffmpeg, to measure against. An MP3
+starts 1057 samples (`MP3_DELAY`) after its WAV, as nothing in it tells a player to skip them, so the WAV is the one in time with
+the MIDI file. It is made from the same mix as the WAV, in a worker of its own.
 
 **A take is drawn as it was recorded** (`picture.ts`, `TakePicture.svelte`): its peaks, what was heard to start, its beats, chords and
 drums, all at moments of the recording, whatever its speed or warp. "The one is here" tries the bar line a beat at a time through the
@@ -404,6 +412,13 @@ estimate once and silently emptied about half of all takes.
   alphaTab's importer with every note, tie, chord, fret and hit where the page has it, also transposed, with a capo, faster and in three.
   Four such files validate against the MusicXML schema (4.1 draft) with xmllint, and music21 reads the same notes, chords, keys and
   tempos from them. No score program a person uses, such as MuseScore, has opened one.
+
+* MP3 (0.20.0, 2026-12-18): ffmpeg reads every file the tests make without a warning, and gives the sound back 1057 samples late as the
+  encoder says. The encoder's filter bank, through the decoder's own half written apart from it, comes back within 60 dB. At 160 kbit/s
+  mono, against LAME at the same rate, both decoded by ffmpeg: a synthetic hum 39 dB from the original against LAME's 26, a strum 26
+  against 24, a beat 27 against 24 with 1.3 dB more noise in the 15 ms before each hit against LAME's 0.7; 20 s of a real singer
+  separated in sam 32 against 26, and in stereo at 256 kbit/s 29 against 32. That is distance from the waveform, which LAME does not aim
+  at: it shapes its noise to be heard less. 40 ms a second of sound to encode in mono and 70 in stereo, on the laptop. Nobody has listened.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same

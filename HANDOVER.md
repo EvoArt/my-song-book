@@ -12,8 +12,10 @@ Rewrite it when you finish, so it never describes an older state.
 * On 2026-12-18 the user started trying it on the laptop (`npm run dev`), with a strum of their own and drums made up for it. The
   first thing they said: lining the drums up with the chords was hard, because nothing showed where the strums were. So the next piece
   was a picture of the take on its card, below.
+* 0.20.0: MP3, which finishes M4. Made on `main`, as nothing else was in progress. The user asked for the next piece of work and its
+  release. Nothing they reported is waiting.
 * 0.19.0: that picture, and a scrap's page saved as MusicXML for score programs. Made on `main`, as nothing else was in progress. The
-  user asked for the next piece of work and its release. Nothing they reported is waiting.
+  user asked for the next piece of work and its release.
 * 0.18.0: the mixer, on the Try page: solo, side, bass, middle and treble, evening out, a room, and a level for made-up drums. Made on
   `main`, as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.17.0: drums made up for a tune or a strum, following its beat and accents, and a bar of a beat repeated over the rest. Made on
@@ -584,12 +586,51 @@ read back with alphaTab's importer by `test/support/musicxml.ts`), xmllint again
 on four files. `npm run e2e` saves the score of the tune with chords and of the strum with drums made up for it, and reads them back.
 Not tried: MuseScore or any score program a person uses, Android's share menu with this file.
 
+## What 0.20.0 came to: MP3
+
+* "Sound (MP3)" on a scrap's page and on the Try page, after "Sound (WAV)". `giveMp3` (`platform/export.ts`) makes the same mix as the
+  WAV, as loud as it goes, and encodes it in a worker of its own (`mp3.worker.ts`), which goes when it is done.
+* Every encoder there was to copy (LAME, shine, lamejs, wasm builds of LAME) is LGPL, and the repository has no licence of its own, so
+  `src/core/dsp/mp3.ts` is an encoder written here: MPEG-1 Layer III, constant bit rate, 160 kbit/s mono or 256 joint stereo (always
+  mid and side), long blocks only, with the bit reservoir. A rate MPEG-1 does not have (not 32, 44.1 or 48 kHz) is resampled first.
+  Above 17 kHz is left out. An Info frame first gives players the length.
+* The fixed tables of the standard (Huffman codes, the synthesis window, the band edges) are in `mp3tables.ts`, made by
+  `tools/mp3tables.mjs` from PDMP3 (Unlicense), each code checked by decoding it through minimp3's (CC0) own tables. PDMP3 points its
+  table 33 at the wrong place; the script reads it from where it is.
+* The model of hearing is simple and written by hand: band energies spread on the Bark scale, 12 to 18 dB under, the threshold in quiet
+  with full scale as 90 dB, and no more than twice the last granule's, against pre-echo. Each band is quantised as coarsely as its
+  mask allows, scalefactors making up the difference; too many bits makes all of it coarser, and bits the reservoir cannot keep make
+  all of it finer. A frame's bits are shared by how much each granule needs (`need`).
+* An MP3 starts 1057 samples (22 ms at 48 kHz) after the WAV, as nothing in it tells a player to skip them. A LAME tag would, but players
+  only read it when it says LAME or ffmpeg made the file, and it would not be true. So the WAV is the one in time with the MIDI file.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* One quality, no choice: 160 mono, 256 stereo. `encodeMp3` takes `kbps` if a choice is wanted.
+* Mid and side always, never left and right.
+* The MP3 is for sending and listening. The WAV stays the one for a recording program.
+
+Known and left alone:
+
+* No short blocks. On sharp attacks it smears a little more noise in front of them than LAME (1.3 dB against 0.7 on a synthetic beat).
+  If the user hears pre-echo on drums or strums, short blocks are the fix: block switching, three short MDCTs, the short band tables.
+* Encoding takes about 40 ms a second of sound in mono and 70 in stereo on the laptop: 13 s for three minutes of a stereo trial. Not
+  timed on a phone. The filter bank is a third of it; a fast DCT for the polyphase matrix would help.
+* SNR is all that was measured, and it is not hearing. LAME shapes its noise to be heard less and can score lower and sound better.
+
+How it was checked: `npm test` (`test/mp3.test.ts`: the tables complete and prefix-free, the filter bank through the decoder's own half
+written from the standard (`test/support/mp3.ts`) back within 60 dB, the frames, the reservoir never pointing too far back, padding at
+44.1 kHz, silence costing nothing, resampling; and, where ffmpeg is installed, read back by it), `npm run measure:mp3`, and `npm run e2e`,
+which saves a tune and a stereo mix as MP3 and has Edge decode them against their WAVs. Not tried: Android's share menu with an MP3, any
+other player, and any human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. MP3 needs an encoder, and a licence looked at. After that, M4 is done.
-2. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a meter.
+1. M4 is done. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a
+   meter.
+2. Short blocks for MP3, if the user hears pre-echo.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
@@ -635,6 +676,8 @@ Notes and chords:
 9. How the mixer sounds: whether the room is a room, whether "Even out" helps a hum, and whether the tone steps are big enough.
 10. Whether the picture of a take makes it easy to line the drums up with their own strum, and what was still hard.
 11. Whether a saved score opens in the user's own score program, and whether its notation, tab, chord diagrams and drums look right there.
+12. How a saved MP3 sounds against its WAV, on headphones: a hum, a strum, drums, and a mix with something to the side. The files from
+    `npm run measure:mp3` in `.mp3/` have LAME's beside them, at the same bit rate, for comparison.
 
 ## Small traps
 
@@ -649,5 +692,8 @@ Notes and chords:
   cut the first note, which then shows as a failure much further on. That is why the hum starts with 2.5 s of nothing.
 * `test/fixtures/ode-0.4.0.songbook.zip` has only a quarter of a second of sound in it.
 * `python3` on Windows writes CRLF unless the file is opened with `newline=''`. The repository is LF. A whole-file diff means that.
+* The mixer's timing test ("three minutes of four pieces … in a few seconds at most") fails in a full `npm test` while the laptop is
+  busy (on 2026-12-18 Creative Cloud was, at 15 to 18 s against its 10), and passes by itself. It is a measure of the machine as much as
+  of the code.
 * Another session may be working in this folder at the same time. It has happened. Look at `git status` before you start,
   and again before you commit.

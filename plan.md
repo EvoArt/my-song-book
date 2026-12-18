@@ -174,7 +174,8 @@ agree about anything. These three come before what is left of M2, and in this or
       person)
 - [x] Export MusicXML: a scrap's page, in notation and tab with its chords and their shapes, and drums on a staff of their own
       (0.19.0, read back by alphaTab and music21, not yet opened in a score program)
-- [ ] Export MP3
+- [x] Export MP3: a scrap or a trial, the same mix as the WAV, from an encoder written here, as the ones there are to copy are LGPL
+      (0.20.0, read back by ffmpeg and Edge, not yet heard by a person)
 
 ## Risks
 

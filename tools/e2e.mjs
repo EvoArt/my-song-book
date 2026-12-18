@@ -92,6 +92,38 @@ async function saved(page, button, within = page) {
   await download.saveAs(file)
   return { name: download.suggestedFilename(), bytes: readFileSync(file) }
 }
+/**
+ * Edge's own decoder on an MP3, against the WAV of the same sound: how many sides, how long, how many samples later it starts,
+ * how alike the two are there, and how loud each side is.
+ */
+async function hearMp3(page, mp3, wav) {
+  return page.evaluate(async ([m, w]) => {
+    const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer
+    const ctx = new OfflineAudioContext(1, 48000, 48000)
+    const [a, b] = await Promise.all([ctx.decodeAudioData(bytes(m)), ctx.decodeAudioData(bytes(w))])
+    const x = b.getChannelData(0)
+    const y = a.getChannelData(0)
+    const from = Math.min(48000, x.length >> 2)
+    const to = Math.min(x.length - 3000, from + 48000)
+    let xx = 0
+    for (let i = from; i < to; i++) xx += x[i] * x[i]
+    let likeness = -1
+    let late = 0
+    for (let l = 0; l <= 3000; l++) {
+      let xy = 0
+      let yy = 0
+      for (let i = from; i < to; i++) {
+        xy += x[i] * y[i + l]
+        yy += y[i + l] * y[i + l]
+      }
+      const c = xy / Math.sqrt(xx * yy)
+      if (c > likeness) { likeness = c; late = l }
+    }
+    const rms = (d) => Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length)
+    return { channels: a.numberOfChannels, seconds: a.duration, wavSeconds: b.duration, late, likeness, sides: Array.from({ length: a.numberOfChannels }, (_, c) => rms(a.getChannelData(c))) }
+  }, [Buffer.from(mp3).toString('base64'), Buffer.from(wav).toString('base64')])
+}
+
 /** The lowest note at each tick, which for a chord on a guitar is its root, as a pitch class. */
 const roots = (notes) => {
   const low = new Map()
@@ -888,6 +920,14 @@ try {
   assert.equal(heardTune.sampleRate, 48000)
   assert.ok(heardTune.seconds > humSeconds - 4 && heardTune.seconds < humSeconds, `the tune is ${heardTune.seconds} s`)
   assert.ok(Math.abs(heardTune.peak - 0.89) < 0.01, `as loud as it goes: ${heardTune.peak}`)
+  const tuneMp3 = await saved(desk, 'Sound (MP3)', about)
+  assert.match(tuneMp3.name, /^Tune.*\.mp3$/)
+  assert.ok(tuneMp3.bytes.length < tuneSound.bytes.length / 4, `an MP3 of ${tuneMp3.bytes.length} bytes for a WAV of ${tuneSound.bytes.length}`)
+  const tuneHeard = await hearMp3(desk, tuneMp3.bytes, tuneSound.bytes)
+  assert.equal(tuneHeard.channels, 1)
+  assert.equal(tuneHeard.late, 1057, 'Edge starts it where the encoder says')
+  assert.ok(tuneHeard.likeness > 0.99, `the MP3 sounds like the WAV: ${tuneHeard.likeness}`)
+  assert.ok(tuneHeard.seconds >= tuneHeard.wavSeconds + 1057 / 48000 && tuneHeard.seconds < tuneHeard.wavSeconds + 0.1, `the MP3 is ${tuneHeard.seconds} s, the WAV ${tuneHeard.wavSeconds}`)
   const tuneMidi = readMidi((await saved(desk, 'Music (MIDI)', about)).bytes)
   // Named with the take, as there is more than one.
   assert.equal(tuneMidi.tracks.length, 2)
@@ -937,6 +977,12 @@ try {
   const [leftSide, rightSide] = mixed.sides.map(rms)
   assert.ok(leftSide > 1.1 * rightSide, `the strum is on the left: ${leftSide} against ${rightSide}`)
   assert.ok(mixed.sides[0].length / 48000 >= trialSound.seconds - 0.01, 'nothing is cut off')
+  const mixedMp3 = await saved(desk, 'Sound (MP3)')
+  assert.match(mixedMp3.name, /\.mp3$/)
+  const mixHeard = await hearMp3(desk, mixedMp3.bytes, encodeWav(toInt16(Float32Array.from(mixed.sides[0], (v) => v / 32767)), 48000))
+  assert.equal(mixHeard.channels, 2, 'the MP3 in stereo too')
+  assert.ok(mixHeard.sides[0] > 1.1 * mixHeard.sides[1], `the strum is on the left of the MP3: ${mixHeard.sides}`)
+  assert.ok(mixHeard.likeness > 0.98 && mixHeard.late === 1057, `its left side is the WAV's: ${mixHeard.likeness} at ${mixHeard.late}`)
   await desk.setViewportSize({ width: 360, height: 740 })
   await fits(desk)
   await desk.screenshot({ path: resolve(out, 'phone-try-mix.png'), fullPage: true })

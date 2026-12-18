@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { usesOf } from '../core/arrangement'
   import { activeVersion, copyScrap, KIND_NAMES, newSong, tidyTag, type Scrap, type ScrapKind, type Version } from '../core/model'
-  import { alone, giveMidi, giveScore, giveSound } from '../platform/export'
+  import { alone, giveMidi, giveMp3, giveScore, giveSound } from '../platform/export'
   import { stop } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
   import { attend } from './recall.svelte'
@@ -59,9 +59,9 @@
   })
 
   /** What is being saved to a file, while it is made. */
-  let saving = $state<'sound' | 'midi' | 'score' | null>(null)
+  let saving = $state<'sound' | 'mp3' | 'midi' | 'score' | null>(null)
   /** The take in use, with all its settings, as it is heard, or its page as it is shown. */
-  const saveAs = (what: 'sound' | 'midi' | 'score') => attempt(async () => {
+  const saveAs = (what: 'sound' | 'mp3' | 'midi' | 'score') => attempt(async () => {
     if (saving) return
     saving = what
     try {
@@ -71,7 +71,7 @@
       const name = scrap.versions.length > 1 ? `${title(scrap)} - ${version.name}` : title(scrap)
       if (what === 'score') return await giveScore(name, scrap.kind, version)
       const out = await alone(name, scrap.kind, version, info)
-      await (what === 'sound' ? giveSound(out) : giveMidi(out))
+      await (what === 'sound' ? giveSound(out) : what === 'mp3' ? giveMp3(out) : giveMidi(out))
     } finally {
       saving = null
     }
@@ -145,6 +145,9 @@
           <span class="label">Save it as</span>
           <button onclick={() => saveAs('sound')} disabled={!!saving} title="The take in use as you hear it, with its key, speed and everything else">
             {saving === 'sound' ? 'Making it…' : 'Sound (WAV)'}
+          </button>
+          <button onclick={() => saveAs('mp3')} disabled={!!saving} title="The same sound, a fifth of the size, for sending and listening to. The WAV is the one to line up with the MIDI file">
+            {saving === 'mp3' ? 'Making it…' : 'Sound (MP3)'}
           </button>
           <button onclick={() => saveAs('midi')} disabled={!!saving} title="What is written out for it, to go with the sound file">
             {saving === 'midi' ? 'Writing…' : 'Music (MIDI)'}

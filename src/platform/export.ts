@@ -1,5 +1,5 @@
 /**
- * Saving a trial, or one scrap, as a sound file and a MIDI file. A scrap by itself is saved as a trial of one piece, so that
+ * Saving a trial, or one scrap, as a sound file (WAV or MP3) and a MIDI file. A scrap by itself is saved as a trial of one piece, so that
  * both come out of the same arithmetic and its two files are in time with each other, as a trial's are. A scrap's page can
  * also be saved as a score, bar by bar as its card shows it.
  */
@@ -13,6 +13,7 @@ import type { Id, RecordingInfo, ScrapKind, Version } from '../core/model'
 import { layOut, newPiece, type Placed } from '../core/trial'
 import { listenTo } from './listener'
 import { mixTrial, sourceOf, type Source } from './mix'
+import type { Mp3Ask, Mp3Reply } from './mp3.worker'
 import { giveFile } from './native'
 
 /** A trial as it is to be saved. Everything but `placed` goes by piece. */
@@ -36,6 +37,36 @@ export async function giveSound(out: Outgoing): Promise<void> {
   if (!mix.left.length) throw new Error('There is nothing to hear in it.')
   const stereo = mix.left !== mix.right
   await giveFile(fileName(out.name, 'wav'), encodeWav(toInt16(toPeak(stereo ? interleave(mix) : mix.left)), out.sampleRate, stereo ? 2 : 1), 'audio/wav')
+}
+
+/**
+ * The same sound as MP3, much smaller, for sending and listening to. It starts 1057 samples later than the WAV, as nothing in it
+ * tells a player to leave them out, so the WAV is the one to line up with the MIDI file.
+ */
+export async function giveMp3(out: Outgoing): Promise<void> {
+  const mix = await mixTrial(out.placed, out.sources, out.sampleRate, false)
+  if (!mix.left.length) throw new Error('There is nothing to hear in it.')
+  const sides = mix.left === mix.right ? [mix.left] : [mix.left, mix.right]
+  const most = sides.reduce((m, side) => side.reduce((n, v) => Math.max(n, Math.abs(v)), m), 0)
+  const loud = sides.map((side) => Float32Array.from(side, (v) => (most ? (v * 0.89) / most : 0)))
+  await giveFile(fileName(out.name, 'mp3'), await encodeOff(loud, out.sampleRate), 'audio/mpeg')
+}
+
+/** Encodes in a worker of its own, which goes when it is done. */
+function encodeOff(sides: Float32Array<ArrayBuffer>[], sampleRate: number): Promise<Uint8Array<ArrayBuffer>> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./mp3.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<Mp3Reply>) => {
+      worker.terminate()
+      if ('error' in data) reject(new Error(data.error))
+      else resolve(data.bytes)
+    }
+    worker.onerror = (e) => {
+      worker.terminate()
+      reject(new Error(e.message || 'The MP3 could not be made'))
+    }
+    worker.postMessage({ sides, sampleRate } satisfies Mp3Ask, sides.map((s) => s.buffer))
+  })
 }
 
 /** The tunes, chords and drums, each piece where it is heard. */
