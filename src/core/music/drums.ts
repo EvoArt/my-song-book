@@ -219,7 +219,7 @@ function heardHits(hits: Hit[], kinds: Kind[], beats: BeatMark[]): DrumHit[] {
 }
 
 /** Where hits fall when the beat is read another way. Read slower, two may land on one place, and the louder is kept. */
-function placeHits(chart: DrumChart, { beats, tempo }: Pick<Rhythm, 'beats' | 'tempo'>): DrumHit[] {
+export function placeHits(chart: DrumChart, { beats, tempo }: Pick<Rhythm, 'beats' | 'tempo'>): DrumHit[] {
   const out = new Map<string, DrumHit>()
   for (const h of chart.hits) {
     const tick = Math.round(tickAt(beats, tempo, timeAt(chart.beats, chart.tempo, h.tick)) / SIXTEENTH) * SIXTEENTH
@@ -254,6 +254,20 @@ const MIDDLING = 0.8
 export function toggleHit(hits: DrumHit[], tick: number, drum: Drum): DrumHit[] {
   const i = hits.findIndex((h) => h.tick === tick && h.drum === drum)
   return i >= 0 ? hits.toSpliced(i, 1) : [...hits, { tick, drum, level: MIDDLING }].sort(inOrder)
+}
+
+/**
+ * The hits of bar `from` copied into every bar after it, up to `end`, in place of what was there. The bars before are left
+ * alone, so an intro stays.
+ */
+export function copyBar(hits: DrumHit[], from: number, beatsPerBar: number, end: number): DrumHit[] {
+  const bar = beatsPerBar * PPQ
+  const start = from * bar
+  const mine = hits.filter((h) => h.tick >= start && h.tick < start + bar)
+  const kept = hits.filter((h) => h.tick < start + bar)
+  const copies = []
+  for (let b = from + 1; b * bar < end; b++) copies.push(...mine.map((h) => ({ ...h, tick: h.tick + (b - from) * bar })))
+  return [...kept, ...copies].sort(inOrder)
 }
 
 /**

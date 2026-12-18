@@ -1034,6 +1034,73 @@ try {
   await drummer.setViewportSize({ width: 360, height: 740 })
   await drummer.screenshot({ path: resolve(out, 'phone-drums.png'), fullPage: true })
 
+  step('a bar of a beat is repeated over the bars after it')
+  await drummer.setViewportSize({ width: 1280, height: 900 })
+  const [barOne, barFour] = [await drumBar(1), await drumBar(4)]
+  await kit.getByRole('button', { name: 'Copy bar 1 to the bars after it' }).click()
+  for (const b of [2, 3, 4]) assert.equal(await drumBar(b), barOne, `bar ${b}`)
+  assert.equal(await kit.getByRole('button', { name: 'Copy bar 4 to the bars after it' }).count(), 0, 'the last bar has none after it')
+  await kit.getByRole('button', { name: 'Undo' }).click()
+  assert.equal(await drumBar(4), barFour)
+
+  step('drums made up for a strum keep to it, play with it, can be changed, and go along into a trial and a MIDI file')
+  await drummer.goto(`${url}#/try`)
+  await drummer.getByRole('listitem', { name: 'Strum' }).getByRole('link', { name: 'Strum' }).click()
+  const made = drummer.getByRole('region', { name: 'Drums with it' })
+  /** The letters of the drums at each sixteenth of a bar, those that fall together run into one. */
+  const madeBar = (b) => made.getByRole('listitem', { name: `Bar ${b}`, exact: true }).evaluate((li) => {
+    const beats = [...li.querySelectorAll('.beat')]
+    return beats.flatMap((beat) => [0, 1, 2, 3].map((s) => [...beat.children].filter((x, i) => i % 4 === s && x.ariaPressed === 'true').map((x) => x.textContent.trim().toLowerCase()).join('') || '.')).join(' ')
+  })
+  await drummer.getByRole('button', { name: 'Drums', exact: true }).click()
+  await made.getByText('Choose a style').waitFor({ timeout: 20000 })
+  assert.equal(await drummer.getByRole('button', { name: 'Play with drums' }).count(), 0)
+  await made.getByRole('button', { name: 'Straight' }).click()
+  // Heard at once, with the cursor on the drums.
+  await audible(drummer)
+  await made.locator('.now').first().waitFor({ timeout: 15000 })
+  const madeBars = await made.getByRole('listitem').count()
+  assert.equal(madeBars, 8)
+  // A kick may be added where the strum leans, between the beats.
+  for (let b = 1; b <= 8; b++) assert.match(await madeBar(b), /^hk \. hk? \. hs \. hk? \. hk \. hk? \. hs \. hk? \.$/, `bar ${b} is straight`)
+  assert.ok((await Promise.all([1, 2, 3, 4].map(madeBar))).some((bar) => (bar.match(/k/g) ?? []).length > 2), 'it leans somewhere')
+  await drummer.screenshot({ path: resolve(out, 'made-drums.png'), fullPage: true })
+  await made.getByRole('button', { name: 'Snare, bar 2, beat 4, three quarters in' }).click()
+  await made.getByText('Changed by you.').waitFor()
+  // It goes on playing, from where it was.
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).waitFor()
+  await made.locator('.now').first().waitFor({ timeout: 15000 })
+  await made.getByRole('button', { name: 'Copy bar 2 to the bars after it' }).click()
+  assert.equal(await madeBar(5), await madeBar(2))
+  assert.match(await madeBar(5), /s$/)
+  await audible(drummer)
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await made.getByRole('button', { name: 'Busy' }).click()
+  await made.getByText('Made up for this take: change any box.').waitFor()
+  assert.match(await madeBar(1), /^hk h h h hs h hk h/)
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await made.getByRole('button', { name: 'Straight' }).click()
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await drummer.reload()
+  await drummer.getByRole('button', { name: 'Play with drums' }).click()
+  await audible(drummer)
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  await drummer.goto(`${url}#/try`)
+  const strumming2 = drummer.getByRole('listitem', { name: 'Strum' })
+  await strumming2.getByText(/with drums/).waitFor({ timeout: 20000 })
+  await strumming2.getByRole('button', { name: 'Silent' }).click()
+  await beating.getByRole('button', { name: 'Silent' }).click()
+  await drummer.getByRole('button', { name: 'Play', exact: true }).click()
+  await audible(drummer)
+  await drummer.getByRole('button', { name: 'Stop', exact: true }).click()
+  const bothMidi = readMidi((await saved(drummer, 'Music (MIDI)')).bytes)
+  assert.deepEqual(bothMidi.tracks.map((t) => t.name), ['Strum (chords)', 'Strum (drums)'])
+  // The strum leads, so its bars are the file's, and its drums have a kick on the one of each.
+  const barTicks = bothMidi.division * 4
+  const ones = bothMidi.tracks[1].notes.filter((n) => n.pitch === 36 && Math.abs(n.tick - Math.round(n.tick / barTicks) * barTicks) <= bothMidi.division / 8)
+  assert.ok(new Set(ones.map((n) => Math.round(n.tick / barTicks))).size >= 8, `${ones.length} kicks on the one`)
+  await beating.getByRole('button', { name: 'Silent' }).click()
+
   step('record to a click: the delay is measured, a bar is counted in, and the take knows its beat')
   // Here the microphone hears what the app plays, so it is known what each take should be.
   const loop = await guitar.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })

@@ -54,6 +54,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/chart.ts` | The chords of a strum: its beat, then a chord for each, under the key that makes most sense of them |
 | `src/core/dsp/hits.ts`, `kit.ts` | When something was hit and what colour it has; a drum kit made from nothing |
 | `src/core/music/drums.ts` | A beat written out: hits sorted into kinds, what each stands for, the bar line, changes by hand |
+| `src/core/music/groove.ts` | Drums made up to go with a tune or a strum: styles written by hand, changed to follow its accents |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round, mixing down |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
@@ -219,10 +220,17 @@ Changing `sounds` then goes through `rename`, so that the changes stay.
 
 **A kit is never stretched.** With `edits.asDrums` a beat is heard as drums from a list and in a trial. Its strokes are moments of the
 recording (`strokesOf`), and are put where those are heard (`strokesHeard`), so warps, fits and speed need no mention there. Play
-a scrap through `layerOf` or `sourceOf`, or it will be heard as recorded in that one place. The card's own "Play recording" always is.
+a scrap through `layersOf` or `sourceOf`, or it will be heard as recorded in that one place. The card's own "Play recording" always is.
 
 **The groove is the beat map.** Drums play where the hits were played, and "Pull to the beat" takes them to a steady one. There is no
 other setting for it.
+
+**Drums made up for a tune or a strum are on its version, as chords are** (`edits.backing`, `backingOf`). They are written on the take's
+own beat map and played at moments of its recording (`strokesUnder`), so they drift as it drifts and go wherever it goes, through
+warps, fits, speed and going round, with no mention of any of those. The style is worked out again on each reading, so a new bar
+line takes the drums with it, until a box is changed by hand. Then `backing.drums` holds the whole pattern, with its beat map, and
+wins. They play beside the recording, never instead of it: in `layersOf`, `sourceOf` (`under`) and `writtenOf`, which is how the
+list, a trial, and a saved file hear them. The patterns and how far they follow are opinions, like the odds in `harmony.ts`.
 
 **The odds in `harmony.ts` are opinions.** They are written by hand. Do not replace them with Chordonomicon's, which
 are CC BY-NC, while this repository is public. Change them because of how something sounded to a person.
@@ -356,6 +364,11 @@ estimate once and silently emptied about half of all takes.
   song, the tempo comes out within 68 to 74 bpm six times, and at double that five times. Nobody has written down what is played
   there, so nothing is known of the drums. The thresholds were chosen on these same sounds. No person has tapped or beatboxed into it, and
   nobody has listened to the kit.
+
+* Drums made up for a take (0.17.0, 2026-12-18): under three synthetic hums in four that speed up by 8%, the strokes on the beat are 15
+  to 19 ms (RMS) from the beats the hum was meant to have, which is about its own 18 ms of jitter, and the bars get shorter as it speeds
+  up. Under a synthetic strum that drifts by 6%, the kick is within 20 ms of the one of every bar. Pulled to the beat, they are as steady
+  as the take. Whether a kick where the music leans and a fill where it breathes sound like a drummer, nobody has heard.
 
 * Strums (2026-12-16): tempo within 3% of sam's on all 15 stretches of 12 s of a real guitar, separated from one song. The
   key came out as C, which is right, for 8, as F, its neighbour, for 6, and as A minor, its relative, for 1. One of the thresholds was chosen on that same

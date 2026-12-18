@@ -293,7 +293,8 @@
     const round = p.times === 1 ? '' : laid.passes.length === 1 ? ' · once is enough' : ` · ${laid.passes.length} times round`
     const under = playedOver(p)
     const over = under ? ` · recorded over ${title(scrapOf(under.scrapId)!)}` : ''
-    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${round}${over}`
+    const drums = sources.get(p.id)?.under ? ' · with drums' : ''
+    return `${key} · ${!b ? 'no beat found' : a === b ? `${b} bpm` : `${a} → ${b} bpm`}${drums}${round}${over}`
   }
 
   const beatSays = (p: Piece, laid: Placed) =>

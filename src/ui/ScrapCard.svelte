@@ -7,15 +7,16 @@
   import { accompany, chartLines, chordName, endOf, type Chord } from '../core/music/chords'
   import * as fix from '../core/music/correct'
   import { DRUM_NAMES, DRUMS, readBeat, rename, soundsFor } from '../core/music/drums'
+  import { styleIn, styleName, styleSays, stylesFor } from '../core/music/groove'
   import { heardAt, momentAt, pull, type Warp } from '../core/music/grid'
   import { placeChords, transposeChords } from '../core/music/harmony'
   import { keyName, noteName, transposeKey } from '../core/music/key'
   import { tickAt, timeAt } from '../core/music/rhythm'
   import { toAlphaTex } from '../core/music/score'
   import { distinct, easiestCapo, handsKey, HIGHEST_CAPO, shapeOf } from '../core/music/shapes'
-  import { sheetFor, strokesOf, write, type Listening, type Sheet as Page } from '../core/transcribe'
+  import { backingOf, sheetFor, strokesOf, strokesUnder, write, type Listening, type Sheet as Page } from '../core/transcribe'
   import { traitsOf } from '../core/trial'
-  import { listenTo, soundOf, soundOfVersion } from '../platform/listener'
+  import { kitUnder, listenTo, soundOf, soundOfVersion, UNDER_GAIN } from '../platform/listener'
   import { play, stop, type Layer, type Playing } from '../platform/player'
   import ChordPanel from './ChordPanel.svelte'
   import ChordStrip from './ChordStrip.svelte'
@@ -30,7 +31,7 @@
   /** `linked`: the name is shown, and leads to the scrap's own page. */
   let { scrap, linked = false }: { scrap: Scrap; linked?: boolean } = $props()
 
-  type Source = 'take' | 'tune' | 'both' | 'chords'
+  type Source = 'take' | 'tune' | 'both' | 'chords' | 'drums'
 
   const version = $derived(activeVersion(scrap))
   const recordingId = $derived(version.recordingId)
@@ -56,6 +57,7 @@
   /** Earlier settings of this version, for undo. Lasts until another version is opened. */
   let history = $state.raw<Edits[]>([])
   let showChords = $state(false)
+  let showBacking = $state(false)
   /** A suggestion being heard and shown, but not chosen. */
   let trying = $state.raw<{ name: string; chords: WrittenChord[] } | null>(null)
 
@@ -106,6 +108,10 @@
   const drums = $derived(scrap.kind === 'beat' ? listening && readBeat(listening.hits, version.edits) : null)
   /** And what a beat has too. */
   const timing = $derived(reading ?? drums)
+  /** Drums made up to go with a tune or a strum, if any were asked for. */
+  const backing = $derived(scrap.kind !== 'beat' && listening ? backingOf(scrap.kind, version.edits, listening) : null)
+  /** The style they are in, as played: one for four in a bar is not played in three. */
+  const style = $derived(version.edits.backing ? styleIn(version.edits.backing.style, beatsPerBar) : null)
   /** How far the recording is pulled to a steady beat, and where each beat is heard then. */
   const grid = $derived(version.edits.grid ?? 0)
   const beats = $derived(timing ? pull(timing.beats, timing.tempo, grid).beats : [])
@@ -284,6 +290,14 @@
   /** Drums as changed by hand. A change is heard at once if they are playing. */
   const useDrums = (hits: DrumHit[]) => drums && shift({ drums: { hits, beats: drums.beats, tempo: drums.tempo } })
   const useSounds = (sounds: (Drum | null)[]) => listening && shift(rename(listening.hits, $state.snapshot(version.edits) as Edits, sounds))
+  /** Drums made up for a tune or strum, changed by hand. */
+  const useBacking = (hits: DrumHit[]) => backing && style && shift({ backing: { style, drums: { hits, beats: backing.beats, tempo: backing.tempo } } })
+  /** Drums in another style, heard at once with the recording, or none. Anything changed by hand in the old ones goes. */
+  async function chooseStyle(next: string | null) {
+    const going = playing
+    await shift({ backing: next ? { style: next } : undefined })
+    if (next && !going) await start('drums')
+  }
   const strokeOne = (drum: Drum) => {
     if (!playing) void attempt(async () => void (await play([{ samples: renderKit([{ at: 0, drum, level: 0.8 }], 44100), sampleRate: 44100 }], () => {})))
   }
@@ -363,7 +377,7 @@
         preparing = true
         const sound = await soundOfVersion(scrap.kind, of).finally(() => mine === starts && (preparing = false))
         warp = sound.warp
-        layers.push({ ...sound, gain: what === 'both' ? 0.8 : 1, shift: shiftOf(of.edits), voice: scrap.kind === 'tune' })
+        layers.push({ ...sound, gain: what === 'both' || what === 'drums' ? 0.8 : 1, shift: shiftOf(of.edits), voice: scrap.kind === 'tune' })
         // By the moment of the recording, as another version of it may be moved in time otherwise than the page in use.
         if (timing && (written?.notes.length || strum || drums)) place = (s) => tickAt(timing.beats, tempo, momentAt(warp, s * rate))
       }
@@ -379,6 +393,8 @@
         layers.push({ samples: renderKit(kit.strokes.map((s) => ({ ...s, at: s.at - kit.before + early })), 44100), sampleRate: 44100, gain: what === 'both' ? 0.6 : 1 })
         place = (s) => timing && tickAt(timing.beats, tempo, momentAt(warp, (s - early) * rate))
       }
+      const under = what === 'drums' && listening ? strokesUnder(scrap.kind, of.edits, listening) : null
+      if (under) layers.push({ samples: renderKit(kitUnder(under, warp, rate), 44100), sampleRate: 44100, gain: UNDER_GAIN })
       if (what === 'both' && written) {
         // To check the page against the voice: at the tuning and timing it was sung with, shifted as the voice is.
         const notes = written.notes.map((n) => ({
@@ -488,6 +504,39 @@
   {/if}
 {/snippet}
 
+{#snippet withDrums()}
+  {#if backing?.hits.length}
+    <button onclick={() => start('drums')} title="Your recording, with the drums made up for it">{playing === 'drums' ? 'Stop' : 'Play with drums'}</button>
+  {/if}
+{/snippet}
+
+{#snippet madeUp()}
+  {#if editing && showBacking}
+    <section class="music" aria-label="Drums with it">
+      <div class="row" role="group" aria-label="Drums to go with it">
+        <span class="small muted">Drums</span>
+        <button aria-pressed={!style} onclick={() => chooseStyle(null)}>None</button>
+        {#each stylesFor(beatsPerBar) as s (s)}
+          <button aria-pressed={style === s} title={styleSays(s)} onclick={() => chooseStyle(s)}>{styleName(s)}</button>
+        {/each}
+      </div>
+      {#if style && backing}
+        <p class="small muted">{styleSays(style)}. They keep to your beat as it speeds up or slows down, add a kick where you lean on a note, and fill in where you stop for breath. They play with it wherever it plays.</p>
+        <Drums beat={backing} {beatsPerBar} {tick} onuse={useBacking} onstroke={strokeOne} />
+        <div class="row">
+          <p class="small muted grow tip">{version.edits.backing?.drums ? 'Changed by you.' : 'Made up for this take: change any box.'}</p>
+          <button class="quiet" onclick={undo} disabled={!history.length}>Undo</button>
+          {#if version.edits.backing?.drums}<button class="quiet" onclick={() => chooseStyle(style)}>Back to the pattern</button>{/if}
+        </div>
+      {:else if style}
+        <p class="small warn">No beat was found in this take, so there is nothing for drums to follow.</p>
+      {:else}
+        <p class="small muted">Choose a style and drums are made up to follow this take.</p>
+      {/if}
+    </section>
+  {/if}
+{/snippet}
+
 <section class="card" aria-label={title(scrap)}>
   <div class="row version-row">
     {#if linked}
@@ -524,6 +573,7 @@
             {playing === 'chords' ? 'Stop' : 'Play with chords'}
           </button>
         {/if}
+        {@render withDrums()}
         {#if editing}
           <button onclick={() => start('both')} title="Both together, at the pitch you sang, to check the notes">
             {playing === 'both' ? 'Stop' : 'Play both'}
@@ -532,6 +582,7 @@
         <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Music</button>
         {#if editing}
           <button aria-pressed={showChords} onclick={() => { showChords = !showChords; trying = null }}>Chords</button>
+          <button aria-pressed={showBacking} onclick={() => (showBacking = !showBacking)} title="Drums made up to go with it">Drums</button>
         {/if}
       {:else if strum && sheet}
         {#if sheet.chords.length}
@@ -542,7 +593,9 @@
             </button>
           {/if}
         {/if}
+        {@render withDrums()}
         <button aria-pressed={showSheet} onclick={() => (showSheet = !showSheet)}>Chords</button>
+        {#if editing}<button aria-pressed={showBacking} onclick={() => (showBacking = !showBacking)} title="Drums made up to go with it">Drums</button>{/if}
       {/if}
       {#if drums}
         <button onclick={() => start('tune')} disabled={!drums.hits.length} title="Only the drums that are written down">{playing === 'tune' ? 'Stop' : 'Play drums'}</button>
@@ -672,6 +725,7 @@
           {#each chartLines(sheet.chords, sheet.key, beatsPerBar, end) as bar}<span>{bar}</span>{/each}
         </p>
       {/if}
+      {@render madeUp()}
     {/if}
   {:else if !written || !sheet || !tex}
     <p class="muted">Listening for the tune…</p>
@@ -724,6 +778,7 @@
         chosen={chords} hearing={trying?.name ?? null} onhear={hear} onuse={useChords} onstrum={strumOne} onundo={history.length ? undo : undefined}
       />
     {/if}
+    {@render madeUp()}
   {/if}
 </section>
 

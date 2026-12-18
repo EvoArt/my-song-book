@@ -9,7 +9,7 @@ import { renderKit, strokesHeard, type Stroke } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
 import type { Edits, Id, RecordingInfo, ScrapKind, Shift } from '../core/model'
 import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
-import { retuneOf, strokesOf, type Listening } from '../core/transcribe'
+import { retuneOf, strokesOf, strokesUnder, type Listening } from '../core/transcribe'
 import { mixDown, traitsOf, trim, type Placed, type Traits } from '../core/trial'
 import { soundOf } from './listener'
 import { atRate, isShifted, render } from './player'
@@ -17,6 +17,8 @@ import { atRate, isShifted, render } from './player'
 /** How loud each recording is made before its own volume, so that a shy hum is not lost under a strum. */
 const PEAK = 0.5
 const MOST_GAIN = 6
+/** Drums made up for a tune or a strum are kept under it. */
+const UNDER = 0.6
 
 /** Pieces as last worked out. Only those in the latest trial are kept. */
 let ready = new Map<string, Promise<Part>>()
@@ -54,12 +56,14 @@ export interface Source {
   retune: Retune | null
   /** What a kit plays instead of the recording, at moments of that, if it is to be heard so. */
   strokes: Stroke[] | null
+  /** What a kit plays with the recording, at moments of that, if drums were made up for it. */
+  under: Stroke[] | null
 }
 
 export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { id, peak }: Pick<RecordingInfo, 'id' | 'peak'>): Source {
   return {
     recordingId: id, peak, voice: kind === 'tune', traits: traitsOf(kind, edits, listening),
-    retune: retuneOf(kind, edits, listening), strokes: strokesOf(kind, edits, listening),
+    retune: retuneOf(kind, edits, listening), strokes: strokesOf(kind, edits, listening), under: strokesUnder(kind, edits, listening),
   }
 }
 
@@ -70,14 +74,14 @@ export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { 
 export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source>, sampleRate: number, keep = true): Promise<Float32Array<ArrayBuffer>> {
   const kept: typeof ready = new Map()
   const parts = placed.filter((p) => p.piece.volume > 0).map(async (p) => {
-    const { recordingId, peak, voice, traits, retune, strokes } = sources.get(p.piece.id)!
-    if (strokes) {
-      // Quick to make, and so made for wherever each stroke is to fall.
-      return p.passes.map((zero, i) => {
-        const { strokes: heard, before } = strokesHeard(strokes, p.warps[i], p.shift.rate)
-        return { samples: renderKit(heard, sampleRate), at: zero - before, gain: p.piece.volume * PEAK }
-      })
-    }
+    const { recordingId, peak, voice, traits, retune, strokes, under } = sources.get(p.piece.id)!
+    // Quick to make, and so made for wherever each stroke is to fall.
+    const kit = (strokes: Stroke[], gain: number) => p.passes.map((zero, i) => {
+      const { strokes: heard, before } = strokesHeard(strokes, p.warps[i], p.shift.rate)
+      return { samples: renderKit(heard, sampleRate), at: zero - before, gain: p.piece.volume * gain }
+    })
+    if (strokes) return kit(strokes, PEAK)
+    const drums = under ? kit(under, PEAK * UNDER) : []
     const gain = p.piece.volume * Math.min(MOST_GAIN, PEAK / (peak || 1))
     const [first, last] = [momentAt(traits.warp, traits.from), momentAt(traits.warp, traits.to)]
     // Following a beat that is not steady, it is moved differently each time round. If not, one is made and used again.
@@ -92,7 +96,7 @@ export async function mixTrial(placed: Placed[], sources: ReadonlyMap<Id, Source
       kept.set(key, job)
       const { samples, from } = await job
       return { samples, at: zero + heardAt(warp, from) / p.shift.rate, gain }
-    }))
+    })).then((sound) => [...sound, ...drums])
   })
   if (keep) {
     // One that fails is not kept, or it could never be tried again.

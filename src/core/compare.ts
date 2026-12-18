@@ -3,6 +3,7 @@
 import type { Edits, Key, ScrapKind } from './model'
 import { chordName } from './music/chords'
 import { DRUM_NAMES } from './music/drums'
+import { styleName } from './music/groove'
 import { transposeChords } from './music/harmony'
 import { keyName, transposeKey } from './music/key'
 import { distinct } from './music/shapes'
@@ -37,6 +38,7 @@ function says(kind: ScrapKind, e: Edits, key: Key | null): Record<string, string
       Sounds: e.sounds ? e.sounds.map((d) => (d ? DRUM_NAMES[d] : 'left out')).join(', ') : 'A guess',
       'With others': e.asDrums ? 'As drums' : 'As recorded',
     }),
+    ...(kind !== 'beat' && { 'Drums with it': e.backing ? `${styleName(e.backing.style)}${e.backing.drums ? ', changed' : ''}` : 'None' }),
     Chords: named ?? (kind === 'chords' ? 'As heard' : 'None'),
     Key: e.key ? keyName(transposeKey(e.key, up)) : 'A guess',
     Capo: e.capo ? `${e.capo}` : 'None',
@@ -58,6 +60,7 @@ export function differences(kind: ScrapKind, a: Edits, b: Edits, key: Key | null
   }
   if (kind === 'tune') apart('Notes', a.tune?.notes, b.tune?.notes)
   if (kind === 'beat') apart('Drums', a.drums?.hits, b.drums?.hits)
+  else apart('Drums with it', a.backing?.drums?.hits, b.backing?.drums?.hits)
   apart('Chords', a.chords?.chords, b.chords?.chords)
   return out
 }

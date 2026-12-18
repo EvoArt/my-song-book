@@ -8,6 +8,8 @@ Rewrite it when you finish, so it never describes an older state.
 * The user said on 2026-12-17 that they have no time to use the app for a few days. This and the next sessions are to carry on
   building without them, and they will start testing after that. So do not wait for an ear: take the next thing that can be
   built and checked without one, and keep "Waiting on the user", below, as the list they can start from.
+* 0.17.0: drums made up for a tune or a strum, following its beat and accents, and a bar of a beat repeated over the rest. Made on
+  `main`, as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.16.0: a scrap or a trial is saved as a WAV and a MIDI file, in time with each other, the first of M4's exports. Made on `main`,
   as nothing else was in progress. The user asked for the next piece of work and its release.
 * 0.15.0: a beat becomes drums, the first half of M4. Made on the branch `drums`, from 0.14.0, and released from `main`. The user asked
@@ -374,7 +376,7 @@ test of it was not run. Not tried: Android, a real strum under a real tune, and 
   A change is heard at once if the drums are playing. On a phone there are two beats to a line.
 * `Edits.sounds`, `Edits.drums` and `Edits.asDrums` are new. Sync and song files carry them as part of the version. Versions before this
   keep them and ignore them.
-* `layerOf` (`listener.ts`) is how a list plays a scrap, and `sourceOf` (`mix.ts`) what a trial needs to know of one.
+* `layerOf` (`listener.ts`, `layersOf` since 0.17.0) is how a list plays a scrap, and `sourceOf` (`mix.ts`) what a trial needs to know of one.
 
 Decided without asking, and easy to change if the user disagrees:
 
@@ -431,17 +433,57 @@ How it was checked: `npm test`, `npm run check`, `npm run e2e`, which now saves 
 both ways, and drums going round, and reads them back. Screenshots looked at. mido, in a scratch venv, reads the files the run saved.
 Not tried: any recording program or score program, Android's share menu with these files, and any human ear.
 
+## What 0.17.0 came to: drums made up for a take
+
+* "Drums", under Edit on a tune or a strum, offers styles: Straight, Half time, Four on the floor, Busy and Light in four, Waltz and
+  Steady in three. Choosing one plays the take with them at once. "Play with drums" is then on the deck, also without Edit.
+* `groove.ts` has the styles, each a bar written by hand, and `grooveFor`, which lays one over every bar the music lasts and then
+  changes it to suit: a kick on the strongest eighth off the pattern's own and away from the snare (up to two a bar, by style), quieter
+  in quieter bars, and a snare fill in the last beat of every fourth bar if the music is silent there. They come in on the first bar
+  line, so an upbeat is sung alone. How much a note stands out is its loudness and its length up to a beat (`weightOf`). A strum has no
+  loudness for each stroke, so only the length counts there.
+* `Edits.backing` is `{ style, drums? }`. The style is worked out again on each reading, so Half, Double and the bar line take the drums
+  along. Changing a box stores the whole pattern with its beat map, as a corrected beat is stored, and "Back to the pattern" or another
+  style throws it away. A style for four in a bar is played in three as the first style for three, and the other way round.
+* They play beside the recording wherever it plays: from a list (`layersOf`), in a trial (`Source.under`, at 0.6 of the take), while
+  recording along over it, and in the saved WAV and MIDI (`writtenOf` puts them in `drums`, so the file gets a drums track for it). A
+  trial says "with drums" on such a piece. Sync and song files carry `backing` as part of the version. Versions before this keep it and
+  ignore it.
+* A bar of any drums, a beat's or made up, has "Repeat →", which copies it over every bar after it (`copyBar`). The bars before stay.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* Drums are on the take, not the trial, as chords are. Drums following a strum and drums following a tune are two different things, made
+  on each. A drum part of its own, in a trial, would need a piece that is not a scrap.
+* The styles, their bars and how far each follows are guesses. Light and Busy follow most, Four on the floor not at all.
+* A fill only where the music stops, never under a held note. No crash cymbal, as the kit has only three drums.
+* "Repeat →" copies forward only, so an intro can stay as it is.
+* The kit is the one beats use, at 0.6 of the take. There is no level for it apart from the piece's.
+
+Known and left alone:
+
+* A soft upstroke the strum detector misses is not leaned on. In the end-to-end run the extra kick lands on "two and" instead of "one and"
+  for that reason.
+* The drums end with the bar the music ends in. Nothing rings on after, and there is no last hit on the next one.
+* Triplets and swing are played straight, as the patterns are in sixteenths.
+* Drums changed by hand stay at the same moments when the tune is corrected or read another way. Drums not changed follow the new notes.
+
+How it was checked: `npm test` (`test/groove.test.ts`), `npm run check`, and `npm run e2e`, which now chooses drums for a strum, changes one
+while they play, repeats a bar, plays them after a reload, plays them in a trial and reads them back from the MIDI file, and repeats a bar of
+the recorded beat. Screenshots looked at. Sync was not changed, and the long random test of it was not run. Not tried: Android, and any
+human ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. Generated patterns that follow a song's tempo and accents, and a bar of a beat copied over the rest. Both are lists of `DrumHit`.
-2. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already. Pan would make the WAV stereo.
-3. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly. MP3 needs an encoder, and a
+1. The mixer: pan, solo, EQ, compression and reverb. Level and mute are in a trial already. Pan would make the WAV stereo. A level for
+   made-up drums apart from their take's would go here too.
+2. MusicXML, from the page, for score programs, which a MIDI file that follows a hum serves badly. MP3 needs an encoder, and a
    licence looked at.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
-`harmony.ts` and `drums.ts`, or to how the kit sounds.
+`harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
 
 ## Known and left alone
 
@@ -479,6 +521,8 @@ Notes and chords:
 6. Whether sync works on the real phone with Syncthing.
 7. Whether a saved WAV and MIDI open in the user's own recording or score program, line up there, and come through the share menu
    on the phone.
+8. Whether drums made up for a real hum or strum keep with it, which styles are worth keeping, and whether the extra kicks and fills
+   sound like a drummer or like a mistake.
 
 ## Small traps
 

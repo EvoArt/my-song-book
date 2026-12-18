@@ -17,7 +17,7 @@ import { placeChords } from './music/harmony'
 import { pc, signatureOf } from './music/key'
 import { tickAt, timeAt } from './music/rhythm'
 import { strummed } from './music/shapes'
-import { write, type Listening } from './transcribe'
+import { backingOf, write, type Listening } from './transcribe'
 import type { Placed } from './trial'
 
 /** What is written out for a scrap, as it was sung or played: beats as recorded, and pitches before any shift. */
@@ -44,14 +44,16 @@ export function writtenOf(kind: ScrapKind, edits: Edits, listening: Pick<Listeni
     const { notes, beats, tempo, keys } = write(listening, edits)
     if (!notes.length) return null
     const chords = edits.chords ? placeChords(edits.chords, { beats, tempo }) : []
-    return { ...none, beats, tempo, beatsPerBar, key: edits.key ?? keys[0].key, tuning: listening.tuning, notes, chords, end: endOf(notes, chords) }
+    const drums = backingOf(kind, edits, listening)?.hits ?? []
+    return { ...none, beats, tempo, beatsPerBar, key: edits.key ?? keys[0].key, tuning: listening.tuning, notes, chords, drums, end: endOf(notes, chords) }
   }
   if (kind === 'chords') {
     const strum = readStrum(listening.rough, edits)
     if (!strum) return null
     const { beats, tempo, end } = strum
     const chords = edits.chords ? placeChords(edits.chords, strum) : strum.chords
-    return { ...none, beats, tempo, beatsPerBar, key: edits.key ?? strum.keys[0].key, tuning: listening.rough.tuning, chords, end: Math.max(end, endOf([], chords)) }
+    const drums = backingOf(kind, edits, listening)?.hits ?? []
+    return { ...none, beats, tempo, beatsPerBar, key: edits.key ?? strum.keys[0].key, tuning: listening.rough.tuning, chords, drums, end: Math.max(end, endOf([], chords)) }
   }
   const beat = readBeat(listening.hits, edits)
   if (!beat) return null

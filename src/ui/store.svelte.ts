@@ -7,7 +7,7 @@ import {
   allRecordings, deleteScrap, loadArrangements, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
-import { layerOf } from '../platform/listener'
+import { layersOf } from '../platform/listener'
 import { play, stop } from '../platform/player'
 import { attend } from './recall.svelte'
 
@@ -206,13 +206,13 @@ export const hearScrap = (scrap: Scrap) =>
     if (!book.recordings[version.recordingId]) throw new Error('That recording is not on this device. If it was made on another one, it may still be on its way.')
     heard.id = scrap.id
     attend(scrap.id)
-    const layer = await layerOf(scrap.kind, version).catch((e) => {
+    const layers = await layersOf(scrap.kind, version).catch((e) => {
       if (heard.id === scrap.id) heard.id = ''
       throw e
     })
     // Stopped, or another one started, while this one was being listened to.
     if (heard.id !== scrap.id) return
-    await play([layer], () => {
+    await play(layers, () => {
       if (heard.id === scrap.id) heard.id = ''
     })
   })

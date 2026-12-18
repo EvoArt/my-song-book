@@ -6,11 +6,14 @@ import { findNotes } from './dsp/notes'
 import { trackPitch } from './dsp/pitch'
 import { roughly, type Rough } from './dsp/strum'
 import type { Retune } from './dsp/retune'
-import type { Edits, HeardNote, Key, ScrapKind, Transcription, WrittenChord, WrittenNote } from './model'
-import { readBeat } from './music/drums'
+import { PPQ, SIXTEENTH, type BeatMark, type DrumHit, type Edits, type HeardNote, type Key, type ScrapKind, type Transcription, type WrittenChord, type WrittenNote } from './model'
+import { strumRhythm } from './music/chart'
+import { endOf } from './music/chords'
+import { placeHits, readBeat } from './music/drums'
+import { grooveFor, weightOf, type Onset } from './music/groove'
 import { placeChords, transposeChords } from './music/harmony'
 import { rankKeys, transposeKey } from './music/key'
-import { findRhythm, rhythmOptions, timeAt } from './music/rhythm'
+import { findRhythm, rhythmOptions, tickAt, timeAt } from './music/rhythm'
 import { octaveToFit } from './music/tab'
 
 /** The slow half: depends only on the audio, so it is worth keeping between edits. */
@@ -71,6 +74,60 @@ export function retuneOf(kind: ScrapKind, edits: Edits, listening: Pick<Listenin
 export function strokesOf(kind: ScrapKind, edits: Edits, { hits }: Pick<Listening, 'hits'>): Stroke[] | null {
   const beat = kind === 'beat' && edits.asDrums ? readBeat(hits, edits) : null
   return beat && beat.hits.length ? beat.hits.map(({ tick, drum, level }) => ({ at: timeAt(beat.beats, beat.tempo, tick), drum, level })) : null
+}
+
+/** Drums made up for a tune or a strum, on its beat map as it is read now. */
+export interface Backing {
+  hits: DrumHit[]
+  beats: BeatMark[]
+  tempo: number
+  /** The end of the last bar with anything in it. */
+  end: number
+}
+
+/** How loud a sung note was, from the one sung nearest to when it is written, if there is one near enough. */
+function levelAt(heard: HeardNote[], time: number): number {
+  const near = heard.reduce<HeardNote | null>((a, b) => (!a || Math.abs(b.start - time) < Math.abs(a.start - time) ? b : a), null)
+  return near && Math.abs(near.start - time) <= NEARBY ? near.level : 0.7
+}
+
+/**
+ * The drums made up to go with a version, or null if none were asked for or it has no beat to follow. A tune leans by its notes
+ * on the page, a strum by when it was struck. Either way the drums are where the take's own beat is, so they drift as it does.
+ */
+export function backingOf(kind: ScrapKind, edits: Edits, listening: Pick<Listening, 'heard' | 'tuning' | 'rough'>): Backing | null {
+  if (!edits.backing || kind === 'beat') return null
+  const beatsPerBar = edits.beatsPerBar ?? 4
+  let rhythm: { beats: BeatMark[]; tempo: number }
+  let onsets: Onset[]
+  let end: number
+  if (kind === 'tune') {
+    if (!listening.heard.length) return null
+    const { notes, beats, tempo } = write(listening, edits)
+    if (!notes.length) return null
+    rhythm = { beats, tempo }
+    onsets = notes.map((n) => ({ tick: n.tick, weight: weightOf(levelAt(listening.heard, timeAt(beats, tempo, n.tick)), n.length) }))
+    end = endOf(notes)
+  } else {
+    const { attacks, to } = listening.rough
+    const found = attacks.length ? strumRhythm(listening.rough, edits) : null
+    if (!found) return null
+    rhythm = found
+    const ticks = attacks.map((a) => tickAt(found.beats, found.tempo, a))
+    onsets = ticks.map((tick, i) => ({ tick, weight: weightOf(1, (ticks[i + 1] ?? tick + PPQ) - tick) }))
+    // As `readStrum` has it: a last strum lasts half a beat at least.
+    end = tickAt(found.beats, found.tempo, Math.min(to, attacks[attacks.length - 1] + 30 / found.tempo))
+  }
+  const { style, drums } = edits.backing
+  const hits = drums ? placeHits(drums, rhythm) : grooveFor({ onsets, beatsPerBar, end }, style)
+  const bar = beatsPerBar * PPQ
+  return { hits, ...rhythm, end: Math.ceil(Math.max(end - SIXTEENTH, (hits.at(-1)?.tick ?? 0) + 1) / bar) * bar }
+}
+
+/** What a kit plays with a tune or a strum, at moments of its recording, or null if nothing. */
+export function strokesUnder(kind: ScrapKind, edits: Edits, listening: Pick<Listening, 'heard' | 'tuning' | 'rough'>): Stroke[] | null {
+  const backing = backingOf(kind, edits, listening)
+  return backing?.hits.length ? backing.hits.map(({ tick, drum, level }) => ({ at: timeAt(backing.beats, backing.tempo, tick), drum, level })) : null
 }
 
 export interface Sheet {

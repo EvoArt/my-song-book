@@ -1,11 +1,11 @@
 /** Listening to a recording, off the main thread, once per recording. */
 
 import { shiftOf, type Id, type ScrapKind, type Version } from '../core/model'
-import { renderKit, strokesHeard } from '../core/dsp/kit'
+import { renderKit, strokesHeard, type Stroke } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
 import { toFloat } from '../core/dsp/wav'
-import type { Warp } from '../core/music/grid'
-import { retuneOf, strokesOf, type Listening } from '../core/transcribe'
+import { heardAt, type Warp } from '../core/music/grid'
+import { retuneOf, strokesOf, strokesUnder, type Listening } from '../core/transcribe'
 import { traitsOf } from '../core/trial'
 import { cachedListening, cacheListening, loadRecording } from './db'
 import type { Layer } from './player'
@@ -86,17 +86,29 @@ export async function soundOfVersion(kind: ScrapKind, { recordingId, edits }: Ve
   return { ...sound, warp: listening && edits.grid ? traitsOf(kind, edits, listening).warp : [] }
 }
 
-/** A version as it is heard from a list: its recording with its settings, or a kit in place of that, if that was chosen. */
-export async function layerOf(kind: ScrapKind, version: Version): Promise<Layer> {
+/**
+ * A version as it is heard from a list: its recording with its settings, or a kit in place of that, if that was chosen. Drums
+ * made up for it play with it.
+ */
+export async function layersOf(kind: ScrapKind, version: Version): Promise<Layer[]> {
   const { recordingId, edits } = version
-  const listening = kind === 'beat' && edits.asDrums ? await listenTo(recordingId) : null
+  const listening = (kind === 'beat' && edits.asDrums) || edits.backing ? await listenTo(recordingId) : null
   const strokes = listening && strokesOf(kind, edits, listening)
   if (strokes) {
     const heard = strokesHeard(strokes, traitsOf(kind, edits, listening).warp, shiftOf(edits).rate).strokes
-    return { samples: renderKit(heard.map((s) => ({ ...s, at: s.at - heard[0].at })), KIT_RATE), sampleRate: KIT_RATE }
+    return [{ samples: renderKit(heard.map((s) => ({ ...s, at: s.at - heard[0].at })), KIT_RATE), sampleRate: KIT_RATE }]
   }
-  return { ...(await soundOfVersion(kind, version)), shift: shiftOf(edits), voice: kind === 'tune' }
+  const sound = await soundOfVersion(kind, version)
+  const layers: Layer[] = [{ ...sound, shift: shiftOf(edits), voice: kind === 'tune' }]
+  const under = listening && strokesUnder(kind, edits, listening)
+  if (under) layers.push({ samples: renderKit(kitUnder(under, sound.warp, shiftOf(edits).rate), KIT_RATE), sampleRate: KIT_RATE, gain: UNDER_GAIN })
+  return layers
 }
+/** How loud drums made up for a take are against it. */
+export const UNDER_GAIN = 0.6
+
+/** Strokes at moments of a recording, as heard from the start of it when it is moved and goes at another speed. */
+export const kitUnder = (strokes: Stroke[], warp: Warp, rate: number): Stroke[] => strokes.map((s) => ({ ...s, at: heardAt(warp, s.at) / rate }))
 const KIT_RATE = 44100
 
 async function recordingOf(id: Id) {

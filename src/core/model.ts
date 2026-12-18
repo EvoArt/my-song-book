@@ -185,6 +185,12 @@ export interface Edits {
   drums?: DrumChart
   /** Heard as the drums that are written out, wherever it plays with others or from a list. Absent means as it was recorded. */
   asDrums?: true
+  /**
+   * Drums made up to go with a tune or a strum, in a style from `groove.ts`, on its own beat map. They play with it wherever it
+   * plays, from a list, in a trial or saved to a file. Absent means none. `drums` is the pattern as changed by hand, which then
+   * wins, as `drums` does on a beat; changing the style throws it away.
+   */
+  backing?: { style: string; drums?: DrumChart }
 }
 
 /** A recording's pitch and speed, changed apart from each other while it plays. The audio itself is never changed. */
