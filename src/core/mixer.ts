@@ -26,6 +26,8 @@ export interface Track {
 export interface Stereo {
   left: Float32Array<ArrayBuffer>
   right: Float32Array<ArrayBuffer>
+  /** What the whole was multiplied by because something in it would have been too loud, if it was. */
+  turnedDown?: number
 }
 
 /** Those that are heard: not silent, and soloed if anything is. */
@@ -123,9 +125,52 @@ function limited(s: Stereo): Stereo {
   for (const side of s.left === s.right ? [s.left] : [s.left, s.right]) for (let i = 0; i < side.length; i++) peak = Math.max(peak, Math.abs(side[i]))
   if (peak > MOST) {
     for (const side of s.left === s.right ? [s.left] : [s.left, s.right]) for (let i = 0; i < side.length; i++) side[i] *= MOST / peak
+    s.turnedDown = MOST / peak
   }
   return s
 }
+
+/** How loud a mix is from moment to moment: the loudest sample of each side in each short stretch. */
+export interface Meter {
+  /** How long each stretch is, in seconds. */
+  step: number
+  left: Float32Array
+  /** The same array as `left` when the mix is one sound for both sides. */
+  right: Float32Array
+  /** The loudest sample in all of it. */
+  peak: number
+}
+
+/** About as quick as a meter's needle can be seen to move. */
+const STEP = 0.025
+
+export function meterOf({ left, right }: Stereo, sampleRate: number, step = STEP): Meter {
+  const size = Math.max(1, Math.round(step * sampleRate))
+  const peaks = (side: Float32Array) => {
+    const out = new Float32Array(Math.ceil(side.length / size))
+    for (let i = 0; i < side.length; i++) {
+      const v = Math.abs(side[i])
+      const b = (i / size) | 0
+      if (v > out[b]) out[b] = v
+    }
+    return out
+  }
+  const l = peaks(left)
+  const r = right === left ? l : peaks(right)
+  let peak = 0
+  for (const side of [l, r]) for (const v of side) peak = Math.max(peak, v)
+  return { step: size / sampleRate, left: l, right: r, peak }
+}
+
+/** The loudest of each side `at` seconds in, and in the stretch before, so that a short hit is not missed between frames. */
+export function levelAt({ step, left, right }: Meter, at: number): [number, number] {
+  const b = Math.floor(at / step)
+  const of = (side: Float32Array) => Math.max(side[b] ?? 0, side[b - 1] ?? 0)
+  return [of(left), of(right)]
+}
+
+/** A level in decibels below full scale, never below `floor`. */
+export const decibels = (level: number, floor = -60): number => (level > 0 ? Math.max(floor, 20 * Math.log10(level)) : floor)
 
 /** One side for both, as loud as either would be for a sound in the middle. */
 export function monoOf({ left, right }: Stereo): Float32Array<ArrayBuffer> {

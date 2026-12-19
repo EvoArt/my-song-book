@@ -7,7 +7,7 @@
   import { anyOther } from '../core/recall'
   import { same } from '../core/same'
   import { writtenOf, type Written } from '../core/export'
-  import { audible } from '../core/mixer'
+  import { audible, meterOf, type Meter as Levels } from '../core/mixer'
   import { barAt, besides, chordsUnder, linesOf, paperOf, type Paper } from '../core/together'
   import type { Listening } from '../core/transcribe'
   import { AS_NEEDED, carryOn, layOut, lengthOf, newPiece, type Fit, type Piece, type Placed } from '../core/trial'
@@ -16,6 +16,7 @@
   import { mixTrial, sourceOf, type Source } from '../platform/mix'
   import { play, stop, type Playing } from '../platform/player'
   import Arrangements from './Arrangements.svelte'
+  import Meter from './Meter.svelte'
   import { attend } from './recall.svelte'
   import { arrangementTitle, attempt, book, clock, forgetArrangement, save, songOf, title } from './store.svelte'
   import { add, bench, change, clear, fitAll, keep, keptOne, open, standing, undo, unfit } from './trial.svelte'
@@ -139,6 +140,8 @@
   let playing = $state.raw<{ laid: Placed[]; now: Playing } | null>(null)
   let busy = $state(false)
   let at = $state(0)
+  /** How loud the mix last played is, moment by moment, and what it was turned down by. Until the trial changes while stopped. */
+  let levels = $state.raw<{ meter: Levels; turnedDown: number } | null>(null)
   /** Counts what was asked for, so that only the latest is heard. */
   let turn = 0
 
@@ -154,8 +157,10 @@
     const sampleRate = book.recordings[sources.get(laid[0].piece.id)!.recordingId].sampleRate
     busy = true
     try {
-      const { left, right } = await mixTrial(laid, sources, sampleRate)
+      const mix = await mixTrial(laid, sources, sampleRate)
+      const { left, right } = mix
       if (mine !== turn) return
+      levels = { meter: meterOf(mix, sampleRate), turnedDown: mix.turnedDown ?? 1 }
       const now = await play([{ samples: left, right: right === left ? undefined : right, sampleRate }], () => {
         if (mine === turn) playing = null
       }, from())
@@ -215,7 +220,7 @@
       const now = sounds(next)
       if (now === last) return
       last = now
-      if (!playing && !busy) return
+      if (!playing && !busy) return void (levels = null)
       if (!next.length) return halt()
       const was = playing
       void sound(() => (was && playing ? carryOn(playing.laid, next, playing.now.position()) : 0))
@@ -373,6 +378,7 @@
           {#if playing}<span class="head" style:left="{(Math.min(at, total) / total) * 100}%"></span>{/if}
         </div>
       {/if}
+      {#if levels}<Meter meter={levels.meter} turnedDown={levels.turnedDown} at={at} playing={!!playing} />{/if}
     </section>
     <div class="row">
         <button onclick={fitAll} disabled={pieces.length < 2}>Fit them together</button>

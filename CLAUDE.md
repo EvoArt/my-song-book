@@ -58,7 +58,7 @@ loads itself twice and every file fails with "failed to find the current suite";
 | `src/core/music/groove.ts` | Drums made up to go with a tune or a strum: styles written by hand, changed to follow its accents |
 | `src/core/music/grid.ts` | Warps: moving the sounds of a recording in time, onto a steady beat or another scrap's |
 | `src/core/trial.ts` | Trying scraps together: the fit, where each piece goes, going round |
-| `src/core/mixer.ts`, `dsp/effects.ts` | The mix of a trial: solo, level, side, tone, evening out, a room, stereo or not |
+| `src/core/mixer.ts`, `dsp/effects.ts` | The mix of a trial: solo, level, side, tone, evening out, a room, stereo or not; its meter |
 | `src/core/along.ts` | Recording along: clicks, the count, the beat of a take, where it goes in a trial, the delay of a device |
 | `src/core/together.ts` | The chords of scraps that play together, and those of a strum written under a tune |
 | `src/core/picture.ts` | A take drawn out: its peaks, and where its beats, bars, chords and drums fall |
@@ -160,6 +160,14 @@ and so is what is tested. A piece in the middle is as loud on each side as it wa
 The mix comes back as two sides, and as one array for both when nothing is to the side or in the room: then the WAV is mono. What
 plays while recording along is folded to one (`monoOf`). Use `audible` for which pieces are heard, never `volume` alone, or a soloed
 trial will be heard whole in that one place.
+
+**The meter reads the mix, not the speakers** (`meterOf`, `levelAt`). The mix is made before it plays, so its own samples say how loud it
+is at the cursor's moment, with nothing to fall out of step. When something would have been too loud, the whole is turned down, and
+`turnedDown` says by how much, as nothing else would tell the user why turning one piece up made the rest quieter.
+
+**An arrangement plays from a list as it would on the bench** (`laidOut` in `platform/mix.ts`, `hearArrangement`), without being put
+there. It is mixed with `keep` false, so the bench's own pieces are not thrown away. While it plays, `heard.id` is the arrangement's, and
+the cassette deck names it and stops it.
 
 **What plays while recording plays in the recorder's own audio context.** Only then do a take and what was in the headphones go
 by one clock. The capture worklet says at which frame the take began (`began`), and `backingAt` comes from that. `player.ts` has
@@ -368,6 +376,10 @@ estimate once and silently emptied about half of all takes.
 
 * Going round (2026-12-16): a synthetic two-bar strum goes round twice under a synthetic hum that speeds up, and starts
   9 ms from the hum's notes each time. One tune, one strum, and nobody has listened.
+
+* Playing an arrangement from a list, finding one by searching, and the meter (0.21.0, 2026-12-19): unit tests of the meter on sines,
+  and the end-to-end run, which finds an arrangement on the phone by a role and by its song, plays it from the list and stops it from the
+  deck, and sees the meter move on a stereo mix. Nobody has used them.
 
 * Arrangements (0.7.0): unit tests, 4000 random sync histories in which no layout is lost, and the end-to-end run. Nobody has
   used them.

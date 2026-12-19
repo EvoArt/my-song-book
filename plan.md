@@ -176,6 +176,8 @@ agree about anything. These three come before what is left of M2, and in this or
       (0.19.0, read back by alphaTab and music21, not yet opened in a score program)
 - [x] Export MP3: a scrap or a trial, the same mix as the WAV, from an encoder written here, as the ones there are to copy are LGPL
       (0.20.0, read back by ffmpeg and Edge, not yet heard by a person)
+- [x] Smaller things: an arrangement plays from a list, the search box finds arrangements, and a meter on the Try page shows how loud
+      the mix is and whether it was turned down (0.21.0, not yet used by a person)
 
 ## Risks
 

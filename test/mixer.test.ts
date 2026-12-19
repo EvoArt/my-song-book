@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { evenOut, panOf, TAIL, toneOf } from '../src/core/dsp/effects'
 import { decodeSides, encodeWav, toInt16 } from '../src/core/dsp/wav'
-import { audible, interleave, mixTracks, monoOf, type Track } from '../src/core/mixer'
+import { audible, decibels, interleave, levelAt, meterOf, mixTracks, monoOf, type Track } from '../src/core/mixer'
 import { mixDown, newPiece, type Piece } from '../src/core/trial'
 
 const RATE = 48000
@@ -210,4 +210,58 @@ test('a stereo sound file comes back with its two sides', () => {
   expect(sides.length).toBe(2)
   expect(sides[0][100] / 32767).toBeCloseTo(mix.left[100], 3)
   expect(sides[1][100] / 32767).toBeCloseTo(mix.right[100], 3)
+})
+
+describe('the meter', () => {
+  test('follows each side as loud as it is, moment by moment', () => {
+    // Quiet on the left for a second, then loud; the right the other way round.
+    const quiet = sine(440, 1, 0.1)
+    const loud = sine(440, 1, 0.8)
+    const left = new Float32Array([...quiet, ...loud])
+    const right = new Float32Array([...loud, ...quiet])
+    const m = meterOf({ left, right }, RATE)
+    expect(m.step).toBeCloseTo(0.025, 6)
+    expect(m.peak).toBeCloseTo(0.8, 3)
+    const [l1, r1] = levelAt(m, 0.5)
+    const [l2, r2] = levelAt(m, 1.5)
+    expect(l1).toBeCloseTo(0.1, 2)
+    expect(r1).toBeCloseTo(0.8, 2)
+    expect(l2).toBeCloseTo(0.8, 2)
+    expect(r2).toBeCloseTo(0.1, 2)
+    expect(levelAt(m, 5)).toEqual([0, 0])
+  })
+
+  test('one sound for both sides gives one reading for both', () => {
+    const mix = mixTracks([track(sine(220, 0.5))], RATE)
+    const m = meterOf(mix, RATE)
+    expect(m.right).toBe(m.left)
+    const [l, r] = levelAt(m, 0.2)
+    expect(l).toBe(r)
+    expect(decibels(l)).toBeCloseTo(-6, 0)
+  })
+
+  test('a hit shorter than a frame of the screen is still seen in the next one', () => {
+    const x = new Float32Array(RATE)
+    x[Math.round(0.51 * RATE)] = 0.9
+    const m = meterOf({ left: x, right: x }, RATE)
+    // A screen at 60 frames a second may next look 16 ms later, in the stretch after the one with the hit.
+    expect(levelAt(m, 0.51)[0]).toBeCloseTo(0.9, 6)
+    expect(levelAt(m, 0.53)[0]).toBeCloseTo(0.9, 6)
+    expect(levelAt(m, 0.6)[0]).toBe(0)
+  })
+
+  test('decibels below full scale, with a floor for silence', () => {
+    expect(decibels(1)).toBe(0)
+    expect(decibels(0.5)).toBeCloseTo(-6.02, 2)
+    expect(decibels(0)).toBe(-60)
+    expect(decibels(1e-9, -48)).toBe(-48)
+  })
+
+  test('says how far the whole was turned down when something would have been too loud', () => {
+    expect(mixTracks([track(sine(220, 0.5, 0.5))], RATE).turnedDown).toBeUndefined()
+    const loud = mixTracks([track(sine(220, 0.5, 0.5), { volume: 2 }), track(sine(220, 0.5, 0.5), { volume: 2 })], RATE)
+    // Two in step at four times 0.5 each would reach 2. It is brought to 0.95.
+    expect(loud.turnedDown).toBeCloseTo(0.95 / 2, 2)
+    expect(meterOf(loud, RATE).peak).toBeCloseTo(0.95, 3)
+  })
 })

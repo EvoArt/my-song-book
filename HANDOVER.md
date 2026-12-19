@@ -1,4 +1,4 @@
-# Handover, 2026-12-18
+# Handover, 2026-12-19
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
@@ -12,6 +12,9 @@ Rewrite it when you finish, so it never describes an older state.
 * On 2026-12-18 the user started trying it on the laptop (`npm run dev`), with a strum of their own and drums made up for it. The
   first thing they said: lining the drums up with the chords was hard, because nothing showed where the strums were. So the next piece
   was a picture of the take on its card, below.
+* 0.21.0: the smaller things left from the lists: an arrangement plays from a list, the search box finds arrangements, and a meter on
+  the Try page. Made on `main`, as nothing else was in progress. The user asked for the next piece of work and its release. Nothing they
+  reported is waiting.
 * 0.20.0: MP3, which finishes M4. Made on `main`, as nothing else was in progress. The user asked for the next piece of work and its
   release. Nothing they reported is waiting.
 * 0.19.0: that picture, and a scrap's page saved as MusicXML for score programs. Made on `main`, as nothing else was in progress. The
@@ -189,9 +192,7 @@ measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, an
 
 ## Known and left alone, from C
 
-* An arrangement cannot be played from a list, only opened.
 * If a round is not whole bars, what comes after it lines up with bars counted from the first time round, not the last.
-* The search box on the first page does not look through arrangements.
 * An idea changed on a device whose clock is wrong, and ahead, is not brought up until that time has passed.
 * Ideas from before 0.8.0 count from when they were last changed. The first can come up by itself 14 days after that.
 
@@ -514,7 +515,7 @@ Known and left alone:
 * Every change mixes the whole trial again, room and all. Fine for a minute of trial on the laptop. A three-minute one with all of it on
   takes 4 s on the laptop, and more on a phone.
 * Range sliders that start in the middle (side, tone) are drawn filled from the left, as the others are.
-* There is no meter, and no mix for one scrap by itself. A scrap's own page plays it plain.
+* There is no mix for one scrap by itself. A scrap's own page plays it plain. (A meter came in 0.21.0.)
 
 How it was checked: `npm test` (`test/mixer.test.ts`, and the MIDI tests for solo and pan), `npm run check`, and `npm run e2e`, which now
 puts the strum to the left and the tune in the room, plays it, saves it and reads both sides back, then solos the tune and finds the MIDI
@@ -624,13 +625,47 @@ written from the standard (`test/support/mp3.ts`) back within 60 dB, the frames,
 which saves a tune and a stereo mix as MP3 and has Edge decode them against their WAVs. Not tried: Android's share menu with an MP3, any
 other player, and any human ear.
 
+## What 0.21.0 came to: playing arrangements from lists, finding them, and a meter
+
+* Every list of arrangements (home, a song, a scrap, the Try page) has a play button on each, as the ideas have. `hearArrangement`
+  (`store.svelte.ts`) lays it out with `laidOut` (`platform/mix.ts`), as the bench would: each piece the take it names, pieces whose
+  scrap or sound is not here left out. It is mixed with `keep` false, so what the bench has worked out stays. While it plays, `heard.id`
+  is the arrangement's, so anything else from a list stops it, and the cassette deck names it and its Stop stops it.
+* The search box and the chips on the home screen find arrangements too: by name, song, and the names and roles of what is in them. A
+  tag finds those with an idea that has it, and "Not in a song" those with my ideas. While looking, those found are listed among the
+  ideas under "Arrangements", and the list in the other column goes, so that nothing shows twice.
+* The Try page has a meter under the picture once something has played: a bar for each side, or one for a mono mix, from −48 to 0 dB,
+  with a mark for the loudest that falls back at 18 dB a second. It reads the mixed samples (`meterOf`, `levelAt` in `mixer.ts`), in
+  stretches of 25 ms, looking at the one before as well, so that a hit between two frames of the screen is still seen. Under it: the
+  loudest of the whole mix, and how far all of it was turned down, if something would have been too loud (`turnedDown`, said from
+  1 dB). It goes when the trial is changed while stopped, as it would describe another mix.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The meter is on the Try page only, as nothing else is mixed. A scrap's own page has none.
+* It is in dB, evenly spaced, as most meters are. The spectrum on the cassette deck stays as it was.
+* An arrangement playing from a list goes on when it is opened, until something else plays.
+
+Known and left alone:
+
+* An arrangement played from a list is mixed from scratch unless it is the one on the bench, so a long one with shifted pieces takes a
+  while to start. The button says Stop at once.
+* The meter shows what is in the file, not what comes out of the speakers after the system's own volume.
+
+How it was checked: `npm test` (`test/mixer.test.ts`: each side followed as loud as it is, one reading for a mono mix, a one-sample hit
+seen in the next stretch, decibels, and how far the whole was turned down), `npm run check`, and `npm run e2e`, which on the phone finds
+"Loop of it" by "chorus" and by "ode" with the ideas, and only there, plays it from the list until sound comes out and changes, stops it
+from the deck, and on the laptop sees two bars of the meter move on a stereo mix. Screenshots `phone-found.png` and `try-meter.png`
+looked at. Not tried: Android, and anybody using it.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. M4 is done. Smaller things from the lists above: playing an arrangement from a list, the search box looking through arrangements, a
-   meter.
-2. Short blocks for MP3, if the user hears pre-echo.
+1. Smaller things still on the lists above: what comes after a round that is not whole bars lines up with bars counted from the first
+   time round (`barFor` in `trial.ts`); scraps in a song in an order the user chooses; range sliders that start in the middle drawn
+   from the middle.
+2. Short blocks for MP3, if the user hears pre-echo. A faster polyphase filter, if a phone is slow to make one.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
@@ -678,6 +713,7 @@ Notes and chords:
 11. Whether a saved score opens in the user's own score program, and whether its notation, tab, chord diagrams and drums look right there.
 12. How a saved MP3 sounds against its WAV, on headphones: a hum, a strum, drums, and a mix with something to the side. The files from
     `npm run measure:mp3` in `.mp3/` have LAME's beside them, at the same bit rate, for comparison.
+13. Whether the meter is worth its room on a phone, and whether playing an arrangement from a list is how they would want to hear one.
 
 ## Small traps
 
@@ -695,5 +731,8 @@ Notes and chords:
 * The mixer's timing test ("three minutes of four pieces … in a few seconds at most") fails in a full `npm test` while the laptop is
   busy (on 2026-12-18 Creative Cloud was, at 15 to 18 s against its 10), and passes by itself. It is a measure of the machine as much as
   of the code.
+* `audible` in the end-to-end run can pass on what the speakers last had, as the player suspends its context when it stops a stretched
+  layer and the analyser keeps its last samples. `sounding` needs the sound to change from one look to the next. Use it for anything new.
+  The old checks were left as they were.
 * Another session may be working in this folder at the same time. It has happened. Look at `git status` before you start,
   and again before you commit.

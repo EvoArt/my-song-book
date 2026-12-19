@@ -5,7 +5,8 @@
   import Arrangements from './Arrangements.svelte'
   import OldIdea from './OldIdea.svelte'
   import { bringUp, digOut, recall } from './recall.svelte'
-  import { attempt, book, changed, clock, hearScrap, heard, refresh, scrapsIn, songOf, title, when } from './store.svelte'
+  import type { Arrangement } from '../core/arrangement'
+  import { arrangementTitle, attempt, book, changed, clock, contents, hearArrangement, hearScrap, heard, refresh, scrapsIn, songOf, title, when } from './store.svelte'
   import SyncBar from './SyncBar.svelte'
   import TapeDeck from './TapeDeck.svelte'
 
@@ -27,11 +28,26 @@
   const scraps = $derived([...book.scraps].sort((a, b) => b.updatedAt - a.updatedAt))
   const lyrics = $derived(scraps.filter((s) => s.words.trim()))
   const tape = $derived(scraps.find((s) => s.id === (heard.id || selected)) ?? scraps[0])
+  /** An arrangement playing from a list is what the deck has in it, and what its Stop stops. */
+  const reel = $derived(book.arrangements.find((a) => a.id === heard.id))
   const words = (s: Scrap) => [title(s), s.words, ...s.tags, songOf(s)?.title ?? ''].join(' ').toLowerCase()
+  const asked = $derived(text.trim().toLowerCase().split(/\s+/))
   const shown = $derived(
     scraps
       .filter((s) => (only === '' ? true : only === 'ideas' ? !songOf(s) : s.tags.includes(only)))
-      .filter((s) => text.trim().toLowerCase().split(/\s+/).every((w) => words(s).includes(w))),
+      .filter((s) => asked.every((w) => words(s).includes(w))),
+  )
+  const arrangements = $derived([...book.arrangements].sort((a, b) => b.createdAt - a.createdAt))
+  /** Looking for something: then arrangements are found among the ideas, as well as listed on their own. */
+  const looking = $derived(!!text.trim() || only !== '')
+  /** An arrangement is found by its name, its song, and the names and roles of what is in it. A tag finds those with an idea that has it. */
+  const arrangementWords = (a: Arrangement) => [arrangementTitle(a), contents(a), songOf(a)?.title ?? ''].join(' ').toLowerCase()
+  const found = $derived(
+    looking
+      ? arrangements
+          .filter((a) => (only === '' ? true : only === 'ideas' ? !songOf(a) : a.layout.pieces.some((p) => book.scraps.find((s) => s.id === p.scrapId)?.tags.includes(only))))
+          .filter((a) => asked.every((w) => arrangementWords(a).includes(w)))
+      : [],
   )
   /** Those that can be played: the sound of one may still be on its way from another device. */
   const here = $derived(book.scraps.filter((s) => book.recordings[activeVersion(s).recordingId]))
@@ -69,9 +85,9 @@
     <div class="column">
       <section aria-labelledby="deck-heading">
         <h2 id="deck-heading">Cassette deck</h2>
-        <TapeDeck label={tape ? title(tape) : 'No tape loaded'} active={!!heard.id}>
+        <TapeDeck label={reel ? arrangementTitle(reel) : tape ? title(tape) : 'No tape loaded'} active={!!heard.id}>
           <button class="record-key" onclick={onrecord}><span class="dot" aria-hidden="true"></span>Record</button>
-          <button class="deck-play" disabled={!tape} aria-label={heard.id ? 'Stop tape' : 'Play tape'} onclick={() => tape && toggle(tape)}>
+          <button class="deck-play" disabled={!tape} aria-label={heard.id ? 'Stop tape' : 'Play tape'} onclick={() => (reel ? hearArrangement(reel) : tape && toggle(tape))}>
             {#if heard.id}<span class="square" aria-hidden="true"></span>Stop{:else}<span class="triangle" aria-hidden="true"></span>Play{/if}
           </button>
           <button class="deck-along" onclick={onalong} title="Record to a click, or over an idea">Play along</button>
@@ -89,7 +105,7 @@
         </div>
         {#if scraps.length}
           <div class="search">
-            <input class="field find" type="search" placeholder="Find by name, words, tag or song" aria-label="Find an idea" bind:value={text} />
+            <input class="field find" type="search" placeholder="Find by name, words, tag or song" aria-label="Find an idea or arrangement" bind:value={text} />
           </div>
           <div class="chips" role="group" aria-label="Show">
             <button aria-pressed={only === ''} onclick={() => (only = '')}>Everything</button>
@@ -118,8 +134,12 @@
                 </li>
               {/each}
             </ul>
-          {:else}
+          {:else if !found.length}
             <p class="empty muted">Nothing like that.</p>
+          {/if}
+          {#if found.length}
+            <h3 class="found">Arrangements</h3>
+            <Arrangements list={found} placed />
           {/if}
         {:else}
           <p class="empty muted">Nothing yet. Record an idea and it is kept here.</p>
@@ -162,10 +182,11 @@
         {/if}
       </section>
 
-      {#if book.arrangements.length}
+      <!-- While looking for something, those found are with the ideas. -->
+      {#if arrangements.length && !looking}
         <section aria-labelledby="arrangements-heading">
           <h2 id="arrangements-heading">Arrangements</h2>
-          <Arrangements list={[...book.arrangements].sort((a, b) => b.createdAt - a.createdAt)} placed />
+          <Arrangements list={arrangements} placed />
         </section>
       {/if}
     </div>
@@ -217,6 +238,7 @@
   .triangle { width: 0; height: 0; margin-left: 2px; border-style: solid; border-width: 6px 0 6px 9px; border-color: transparent transparent transparent currentColor; }
   .square { width: 10px; height: 10px; background: currentColor; }
   .tag { color: var(--accent); }
+  .found { margin-top: 6px; font-size: 1.05rem; }
   .empty { border: 1px dashed #c7b69c; background: #fbf5e96b; border-radius: 6px; padding: 17px 14px; font-size: 0.875rem; }
   .scraps { display: grid; gap: 20px; padding: 13px 9px 9px; }
   .paper-scrap { display: block; transform: rotate(-1.5deg); text-decoration: none; }

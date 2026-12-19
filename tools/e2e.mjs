@@ -83,6 +83,18 @@ const audible = (page) => page.waitForFunction(() => {
   return x.some((v) => Math.abs(v) > 0.03)
 }, null, { timeout: 8000, polling: 50 })
 
+/**
+ * Sound that is coming out now. A suspended context leaves the speakers' last samples where `audible` can find them, so a
+ * sound is only taken to be playing if it changes from one look to the next.
+ */
+const sounding = (page) => page.waitForFunction(() => {
+  const x = new Float32Array(4096)
+  window.speakers?.getFloatTimeDomainData(x)
+  const was = window.lastHeard
+  window.lastHeard = x
+  return !!was && x.some((v) => Math.abs(v) > 0.03) && x.some((v, i) => v !== was[i])
+}, null, { timeout: 20000, polling: 100 })
+
 /** Presses a button that saves a file, and gives back what was saved. */
 async function saved(page, button, within = page) {
   const downloading = page.waitForEvent('download', { timeout: 60000 })
@@ -525,17 +537,43 @@ try {
   await phone.screenshot({ path: resolve(out, 'phone-scrap.png'), fullPage: true })
   await phone.getByRole('link', { name: 'All ideas' }).click()
   await phone.getByRole('button', { name: 'riff', exact: true }).click()
-  const rows = phone.getByRole('listitem').filter({ has: phone.getByRole('button', { name: /^(Play|Stop) / }) })
+  const rows = phone.locator('ul.library > li').filter({ has: phone.getByRole('button', { name: /^(Play|Stop) / }) })
+  const ideas = phone.getByRole('region', { name: 'Ideas' })
+  const loopFound = ideas.getByRole('link', { name: 'Loop of it Ode · Chorus: Tune' })
   assert.equal(await rows.count(), 1)
+  assert.equal(await loopFound.count(), 0, 'no arrangement has an idea tagged riff in it')
   await phone.getByRole('button', { name: 'Play Strum' }).click()
   await phone.getByRole('button', { name: 'Stop Strum' }).click()
   await phone.getByRole('button', { name: 'Play Strum' }).waitFor()
   await phone.getByRole('button', { name: 'riff', exact: true }).click()
-  await phone.getByLabel('Find an idea').fill('chorus')
+
+  step('find an arrangement by what is in it, and play it from the list')
+  await phone.getByRole('region', { name: 'Arrangements' }).waitFor()
+  await phone.getByLabel('Find an idea or arrangement').fill('chorus')
   assert.equal(await rows.count(), 1)
-  await phone.getByLabel('Find an idea').fill('ode')
+  await loopFound.waitFor()
+  assert.equal(await phone.getByRole('region', { name: 'Arrangements' }).count(), 0, 'found with the ideas, not twice')
+  await phone.getByLabel('Find an idea or arrangement').fill('ode')
   assert.deepEqual(await rows.locator('a').evaluateAll((all) => all.map((a) => a.textContent.trim().split(/\s/)[0])), ['Tune'])
-  await phone.getByLabel('Find an idea').fill('')
+  await loopFound.waitFor()
+  await phone.getByLabel('Find an idea or arrangement').fill('loop')
+  assert.equal(await rows.count(), 0)
+  assert.equal(await ideas.getByText('Nothing like that.').count(), 0)
+  await phone.getByRole('button', { name: 'Play Loop of it' }).click()
+  await phone.getByRole('button', { name: 'Stop Loop of it' }).waitFor()
+  await sounding(phone)
+  await phone.screenshot({ path: resolve(out, 'phone-found.png'), fullPage: true })
+  await phone.locator('.tape').getByText('Loop of it').waitFor()
+  await phone.getByRole('button', { name: 'Stop tape' }).click()
+  await phone.getByRole('button', { name: 'Play Loop of it' }).waitFor()
+  await phone.getByRole('button', { name: 'Play tape' }).waitFor()
+  await phone.getByRole('button', { name: 'Play Loop of it' }).click()
+  await phone.getByRole('button', { name: 'Stop Loop of it' }).waitFor()
+  // Another from a list stops it.
+  await phone.getByLabel('Find an idea or arrangement').fill('')
+  await phone.getByRole('button', { name: 'Play Strum' }).click()
+  await phone.getByRole('button', { name: 'Play Loop of it' }).waitFor()
+  await phone.getByRole('button', { name: 'Stop Strum' }).click()
   await fits(phone)
 
   step('a take filed later is listed among the ideas, and can be glued into a song')
@@ -970,6 +1008,13 @@ try {
   await sung.locator('summary', { hasText: 'Mix · treble −6, in the room' }).waitFor()
   await desk.getByRole('button', { name: 'Play', exact: true }).click()
   await audible(desk)
+  const meter = desk.locator('.bench .meter')
+  // The mix may still be being made: what the speakers last had can be heard until then.
+  await meter.waitFor({ timeout: 20000 })
+  assert.equal(await meter.locator('.bar').count(), 2, 'a meter for each side')
+  await meter.getByText(/^Loudest (−\d+|0) dB/).waitFor()
+  await desk.waitForFunction(() => [...document.querySelectorAll('.bench .meter .fill')].some((f) => Number(f.dataset.db) > -40), null, { timeout: 8000, polling: 50 })
+  await desk.locator('.bench').screenshot({ path: resolve(out, 'try-meter.png') })
   await desk.getByRole('button', { name: 'Stop', exact: true }).click()
   const mixed = decodeSides((await saved(desk, 'Sound (WAV)')).bytes)
   assert.equal(mixed.sides.length, 2, 'in stereo')

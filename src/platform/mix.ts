@@ -7,12 +7,12 @@
 
 import { renderKit, strokesHeard, type Stroke } from '../core/dsp/kit'
 import type { Retune } from '../core/dsp/retune'
-import type { Edits, Id, RecordingInfo, ScrapKind, Shift } from '../core/model'
+import { activeVersion, type Edits, type Id, type RecordingInfo, type Scrap, type ScrapKind, type Shift } from '../core/model'
 import { cutWarp, heardAt, momentAt, type Warp } from '../core/music/grid'
 import { retuneOf, strokesOf, strokesUnder, type Listening } from '../core/transcribe'
 import { audible, mixTracks, type Stereo, type Track } from '../core/mixer'
-import { traitsOf, trim, type Placed, type Traits } from '../core/trial'
-import { soundOf } from './listener'
+import { layOut, traitsOf, trim, whole, type Placed, type Traits, type Trial } from '../core/trial'
+import { listenTo, soundOf } from './listener'
 import { atRate, isShifted, render } from './player'
 
 /** How loud each recording is made before its own volume, so that a shy hum is not lost under a strum. */
@@ -66,6 +66,34 @@ export function sourceOf(kind: ScrapKind, edits: Edits, listening: Listening, { 
     recordingId: id, peak, voice: kind === 'tune', traits: traitsOf(kind, edits, listening),
     retune: retuneOf(kind, edits, listening), strokes: strokesOf(kind, edits, listening), under: strokesUnder(kind, edits, listening),
   }
+}
+
+/** A kept trial as the bench would lay it out, ready to mix. */
+export interface Laid {
+  placed: Placed[]
+  sources: Map<Id, Source>
+  /** That of the first recording in it, as for the bench. */
+  sampleRate: number
+}
+
+/**
+ * Lays out a trial that is not on the bench, such as an arrangement played from a list. Each piece plays the take it names,
+ * or the one in use, as on the bench. One whose scrap or sound is not here, or cannot be listened to, is left out, as there.
+ */
+export async function laidOut(trial: Trial, scraps: readonly Scrap[], recordings: Readonly<Record<Id, RecordingInfo>>): Promise<Laid> {
+  const { pieces, leadId } = whole(trial)
+  const sources = new Map<Id, Source>()
+  await Promise.all(pieces.map(async (p) => {
+    const scrap = scraps.find((s) => s.id === p.scrapId)
+    const version = scrap && (scrap.versions.find((v) => v.id === p.versionId) ?? activeVersion(scrap))
+    const info = version && recordings[version.recordingId]
+    if (!scrap || !version || !info) return
+    const listening = await listenTo(version.recordingId).catch(() => null)
+    if (listening) sources.set(p.id, sourceOf(scrap.kind, version.edits, listening, info))
+  }))
+  const placed = layOut({ pieces, leadId }, new Map([...sources].map(([id, s]) => [id, s.traits])))
+  if (!placed.length) throw new Error('Nothing in it can be played here. Its ideas may have been deleted, or still be on their way from another device.')
+  return { placed, sources, sampleRate: recordings[sources.get(placed[0].piece.id)!.recordingId].sampleRate }
 }
 
 /**

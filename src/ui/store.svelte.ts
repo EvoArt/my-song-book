@@ -2,12 +2,14 @@
 
 import type { Arrangement, Item } from '../core/arrangement'
 import { activeVersion, bornAt, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
+import { audible } from '../core/mixer'
 import { same } from '../core/same'
 import {
   allRecordings, deleteScrap, loadArrangements, loadScraps, loadSongs, looseRecordings, removeArrangement, removeScrap, removeSong,
   saveArrangement, saveScrap, saveSong,
 } from '../platform/db'
 import { layersOf } from '../platform/listener'
+import { laidOut, mixTrial } from '../platform/mix'
 import { play, stop } from '../platform/player'
 import { attend } from './recall.svelte'
 
@@ -192,7 +194,7 @@ export const clock = (seconds: number) =>
 export const when = (time: number) =>
   new Date(time).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-/** Which scrap is playing from a list, if any. */
+/** Which scrap or arrangement is playing from a list, if any. */
 export const heard = $state({ id: '' as Id | '' })
 
 /** Plays a scrap, or stops it if it is the one playing. */
@@ -215,4 +217,32 @@ export const hearScrap = (scrap: Scrap) =>
     await play(layers, () => {
       if (heard.id === scrap.id) heard.id = ''
     })
+  })
+
+/**
+ * Plays an arrangement as the bench would, without putting it there, or stops it if it is the one playing. What is worked
+ * out for it is not kept, so the bench's own is left alone.
+ */
+export const hearArrangement = (a: Arrangement) =>
+  attempt(async () => {
+    const again = heard.id === a.id
+    stop()
+    heard.id = ''
+    if (again) return
+    heard.id = a.id
+    try {
+      const { placed, sources, sampleRate } = await laidOut($state.snapshot(a.layout), book.scraps, book.recordings)
+      if (heard.id !== a.id) return
+      const mix = await mixTrial(placed, sources, sampleRate, false)
+      if (heard.id !== a.id) return
+      if (!mix.left.length) throw new Error('There is nothing to hear in it: every idea in it is silent.')
+      await play([{ samples: mix.left, right: mix.right === mix.left ? undefined : mix.right, sampleRate }], () => {
+        if (heard.id === a.id) heard.id = ''
+      })
+      const isHeard = audible(placed.map((p) => p.piece))
+      attend(...placed.filter((p) => isHeard(p.piece)).map((p) => p.piece.scrapId))
+    } catch (e) {
+      if (heard.id === a.id) heard.id = ''
+      throw e
+    }
   })
