@@ -338,6 +338,30 @@
     if (any) add(any.id)
   }
 
+  /**
+   * Fills a slider from its start, or from its middle when it is `centred`, as far as its thumb, also while it is dragged and
+   * before the change is made. A browser's own fills from the start, which says a side or a tone is all the way down when it is
+   * only off the middle.
+   */
+  function filled(node: HTMLInputElement, how: { value: number; centred?: boolean }) {
+    const paint = (value: number, centred = false) => {
+      const [min, max] = [Number(node.min), Number(node.max)]
+      node.style.setProperty('--p', String((value - min) / (max - min)))
+      node.style.setProperty('--from', centred ? '0.5' : '0')
+    }
+    let centred = how.centred
+    paint(how.value, centred)
+    const dragged = () => paint(Number(node.value), centred)
+    node.addEventListener('input', dragged)
+    return {
+      update: (next: typeof how) => {
+        centred = next.centred
+        paint(next.value, centred)
+      },
+      destroy: () => node.removeEventListener('input', dragged),
+    }
+  }
+
   function seek(e: MouseEvent & { currentTarget: HTMLElement }) {
     const box = e.currentTarget.getBoundingClientRect()
     const to = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * total
@@ -532,35 +556,35 @@
             <div class="nudges">
               <label>
                 <span>Loudness</span>
-                <input type="range" min="0" max="2" step="0.1" value={p.volume} onchange={(e) => set(p, { volume: Number(e.currentTarget.value) })} />
+                <input type="range" min="0" max="2" step="0.1" value={p.volume} use:filled={{ value: p.volume }} onchange={(e) => set(p, { volume: Number(e.currentTarget.value) })} />
                 <output>{Math.round(p.volume * 100)}%</output>
               </label>
               <label>
                 <span>Where</span>
-                <input type="range" min="-1" max="1" step="0.25" value={p.pan} aria-label="Left or right" onchange={(e) => set(p, { pan: Number(e.currentTarget.value) })} />
+                <input type="range" min="-1" max="1" step="0.25" value={p.pan} use:filled={{ value: p.pan, centred: true }} aria-label="Left or right" onchange={(e) => set(p, { pan: Number(e.currentTarget.value) })} />
                 <output>{sideOf(p.pan)}</output>
               </label>
               {#each TONE as [band, label] (band)}
                 <label>
                   <span>{label}</span>
-                  <input type="range" min="-12" max="12" step="3" value={p[band]} aria-label={label} onchange={(e) => set(p, { [band]: Number(e.currentTarget.value) })} />
+                  <input type="range" min="-12" max="12" step="3" value={p[band]} use:filled={{ value: p[band], centred: true }} aria-label={label} onchange={(e) => set(p, { [band]: Number(e.currentTarget.value) })} />
                   <output>{signed(p[band])} dB</output>
                 </label>
               {/each}
               <label>
                 <span>Even out</span>
-                <input type="range" min="0" max="1" step="0.25" value={p.even} aria-label="Even out" title="Brings the quiet parts up towards the loud ones" onchange={(e) => set(p, { even: Number(e.currentTarget.value) })} />
+                <input type="range" min="0" max="1" step="0.25" value={p.even} use:filled={{ value: p.even }} aria-label="Even out" title="Brings the quiet parts up towards the loud ones" onchange={(e) => set(p, { even: Number(e.currentTarget.value) })} />
                 <output>{Math.round(p.even * 100)}%</output>
               </label>
               <label>
                 <span>Room</span>
-                <input type="range" min="0" max="1" step="0.25" value={p.room} aria-label="Room" title="How much of it rings on in a room, which all of them share" onchange={(e) => set(p, { room: Number(e.currentTarget.value) })} />
+                <input type="range" min="0" max="1" step="0.25" value={p.room} use:filled={{ value: p.room }} aria-label="Room" title="How much of it rings on in a room, which all of them share" onchange={(e) => set(p, { room: Number(e.currentTarget.value) })} />
                 <output>{Math.round(p.room * 100)}%</output>
               </label>
               {#if sources.get(p.id)?.under}
                 <label>
                   <span>Its drums</span>
-                  <input type="range" min="0" max="2" step="0.1" value={p.drumLevel} aria-label="Loudness of its drums" onchange={(e) => set(p, { drumLevel: Number(e.currentTarget.value) })} />
+                  <input type="range" min="0" max="2" step="0.1" value={p.drumLevel} use:filled={{ value: p.drumLevel }} aria-label="Loudness of its drums" onchange={(e) => set(p, { drumLevel: Number(e.currentTarget.value) })} />
                   <output>{Math.round(p.drumLevel * 100)}%</output>
                 </label>
               {/if}
@@ -665,7 +689,29 @@
   .nudges button { padding: 6px 12px; }
   output { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
   .wide { flex: 1 0 8rem; text-align: left; }
-  input[type='range'] { flex: 1; max-width: 16rem; }
+  input[type='range'] {
+    --thumb: 18px;
+    --a: calc(var(--thumb) / 2 + (100% - var(--thumb)) * min(var(--p, 0), var(--from, 0)));
+    --b: calc(var(--thumb) / 2 + (100% - var(--thumb)) * max(var(--p, 0), var(--from, 0)));
+    flex: 1; max-width: 16rem; height: 28px; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 6px; border-radius: 3px;
+    background: linear-gradient(to right, var(--line) var(--a), var(--accent) var(--a) var(--b), var(--line) var(--b));
+  }
+  input[type='range']::-moz-range-track {
+    height: 6px; border-radius: 3px;
+    background: linear-gradient(to right, var(--line) var(--a), var(--accent) var(--a) var(--b), var(--line) var(--b));
+  }
+  input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc(3px - var(--thumb) / 2);
+    border: 2px solid var(--card); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: var(--thumb); height: var(--thumb); box-sizing: border-box;
+    border: 2px solid var(--card); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent);
+  }
+  input[type='range']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   select { width: 100%; }
   .nudges select { flex: 1; width: auto; min-width: 0; }
   .role { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

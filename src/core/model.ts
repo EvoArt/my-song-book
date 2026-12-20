@@ -243,6 +243,11 @@ export interface Song {
   title: string
   createdAt: number
   updatedAt: number
+  /**
+   * The order its scraps are shown in, once the user has changed it. Scraps not in it come after, in the order they were first
+   * recorded, as all of them did before. An id may be left over from a scrap that has gone to another song; it means nothing.
+   */
+  order?: Id[]
 }
 
 export const newId = (): Id => crypto.randomUUID()
@@ -280,6 +285,23 @@ export function activeVersion(scrap: Scrap): Version {
 
 /** When the idea was first recorded. */
 export const bornAt = (scrap: Scrap): number => Math.min(...scrap.versions.map((v) => v.createdAt))
+
+/** A song's scraps in its order: those it names first, then the rest as they were first recorded. */
+export function inSongOrder(scraps: readonly Scrap[], order: readonly Id[] = []): Scrap[] {
+  const place = new Map(order.map((id, i) => [id, i]))
+  const at = (s: Scrap) => place.get(s.id) ?? Infinity
+  return [...scraps].sort((a, b) => at(a) - at(b) || bornAt(a) - bornAt(b))
+}
+
+/** The order after moving one of `shown` up (`by` −1) or down (+1), past its neighbour. Every one shown is named in it. */
+export function movedIn(shown: readonly Scrap[], id: Id, by: -1 | 1): Id[] {
+  const ids = shown.map((s) => s.id)
+  const from = ids.indexOf(id)
+  const to = from + by
+  if (from < 0 || to < 0 || to >= ids.length) return ids
+  ;[ids[from], ids[to]] = [ids[to], ids[from]]
+  return ids
+}
 
 /** "Take 3": one past the highest number in use, so a deleted take's name is not reused straight away. */
 function nextTakeName(scrap: Scrap): string {

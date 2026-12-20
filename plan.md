@@ -178,6 +178,8 @@ agree about anything. These three come before what is left of M2, and in this or
       (0.20.0, read back by ffmpeg and Edge, not yet heard by a person)
 - [x] Smaller things: an arrangement plays from a list, the search box finds arrangements, and a meter on the Try page shows how loud
       the mix is and whether it was turned down (0.21.0, not yet used by a person)
+- [x] Small fixes: what comes after a round that is not whole bars is on a bar of its last time round, the scraps of a song can be put
+      in another order, and sliders that start in the middle fill from it (0.22.0, not yet used by a person)
 
 ## Risks
 

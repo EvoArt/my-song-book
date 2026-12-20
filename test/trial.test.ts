@@ -156,6 +156,15 @@ describe('going round', () => {
     expect(b.start).toBeCloseTo(12)
   })
 
+  test('a round that is not whole bars: what comes next is on a bar of the last time round', () => {
+    // Nine beats each time: the second bar line of the last time round is a beat off those counted from the first.
+    const { trial: t, traits } = trial({ riff: riff(120), tune: plain(120) }, { times: 3, roundBeats: 1 }, { fit: ON })
+    const [a, b] = layOut(t, traits)
+    expect(a.passes).toEqual([-1, 3.5, 8])
+    // Its last time round has bar lines at 9, 11 and 13, and its music is over at 12.75.
+    expect(b.start).toBeCloseTo(13)
+  })
+
   test('nothing to go round under means once', () => {
     const { trial: t, traits } = trial({ a: riff(100), b: riff(100) }, { times: AS_NEEDED }, { over: true, times: AS_NEEDED })
     expect(layOut(t, traits).map((p) => p.passes.length)).toEqual([1, 1])

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import type { Scrap, Song } from '../core/model'
+  import { movedIn, type Scrap, type Song } from '../core/model'
   import { stop } from '../platform/player'
   import { isApp } from '../platform/native'
   import { giveSong } from '../platform/songfile'
@@ -34,6 +34,12 @@
     await save(scrap)
   })
 
+  /** Moves a scrap up or down the page. The order is the song's, and syncs with it. */
+  const move = (scrap: Scrap, by: -1 | 1) => attempt(async () => {
+    song.order = movedIn(scraps, scrap.id, by)
+    await save(song)
+  })
+
   const remove = () => attempt(async () => {
     if (!confirm(`Delete the song “${song.title}”? Its ideas${arrangements.length ? ' and arrangements' : ''} are kept, and go back among the others.`)) return
     await forgetSong(song)
@@ -55,8 +61,15 @@
     </section>
   {/if}
 
-  {#each scraps as scrap (scrap.id)}
-    <ScrapCard {scrap} linked />
+  {#each scraps as scrap, i (scrap.id)}
+    <ScrapCard {scrap} linked>
+      {#snippet moves()}
+        {#if scraps.length > 1}
+          <button class="quiet" aria-label="Move {title(scrap)} up" disabled={i === 0} onclick={() => move(scrap, -1)}>↑</button>
+          <button class="quiet" aria-label="Move {title(scrap)} down" disabled={i === scraps.length - 1} onclick={() => move(scrap, 1)}>↓</button>
+        {/if}
+      {/snippet}
+    </ScrapCard>
   {:else}
     <p class="muted">This song is empty. Record something into it, or glue in an idea.</p>
   {/each}

@@ -1,7 +1,7 @@
 /** What the screens share. The database is the truth; this is the copy on display. */
 
 import type { Arrangement, Item } from '../core/arrangement'
-import { activeVersion, bornAt, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
+import { activeVersion, bornAt, inSongOrder, KIND_NAMES, looseScrap, type Id, type RecordingInfo, type Scrap, type Song } from '../core/model'
 import { audible } from '../core/mixer'
 import { same } from '../core/same'
 import {
@@ -104,7 +104,7 @@ export async function forgetSong(song: Song): Promise<void> {
 }
 
 /** The scraps glued into a song, oldest first. */
-export const scrapsIn = (songId: Id): Scrap[] => book.scraps.filter((s) => s.songId === songId).sort((a, b) => bornAt(a) - bornAt(b))
+export const scrapsIn = (songId: Id): Scrap[] => inSongOrder(book.scraps.filter((s) => s.songId === songId), book.songs.find((s) => s.id === songId)?.order)
 
 /** The arrangements kept with a song, latest first. */
 export const arrangementsIn = (songId: Id): Arrangement[] => book.arrangements.filter((a) => a.songId === songId).sort((a, b) => b.createdAt - a.createdAt)

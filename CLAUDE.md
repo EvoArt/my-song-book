@@ -190,6 +190,10 @@ what key it is in. Off the other, `along` is kept and does nothing.
 recording no scrap uses. It is never synced. `save` turns it into a real scrap the first time the user changes
 anything on it. So `Local.scraps()` and `swapScrap` must leave loose ones out.
 
+**The order of a song's scraps is on the song** (`order`, `inSongOrder`), not on the scraps, so moving one changes one item. Scraps it does
+not name come after, in the order they were first recorded, which is how every song was before. An id left over from a scrap that went
+to another song means nothing. Older versions carry the field without knowing it, as song fields sync one by one.
+
 **Deleting a song keeps its scraps and arrangements**, among the ideas. Deleting a scrap deletes its audio, unless another scrap uses
 it. Removing a version keeps its audio as a loose take. A scrap always keeps its last version.
 
@@ -376,6 +380,10 @@ estimate once and silently emptied about half of all takes.
 
 * Going round (2026-12-16): a synthetic two-bar strum goes round twice under a synthetic hum that speeds up, and starts
   9 ms from the hum's notes each time. One tune, one strum, and nobody has listened.
+
+* Small fixes (0.22.0, 2026-12-20): unit tests for what comes after a round of nine beats, for a song's order, and for that order and the
+  title changed on two devices apart. The end-to-end run moves a scrap up a song on the phone, sees the order kept after a reload, and
+  checks that a slider to the left is filled from the middle. Nobody has used them.
 
 * Playing an arrangement from a list, finding one by searching, and the meter (0.21.0, 2026-12-19): unit tests of the meter on sines,
   and the end-to-end run, which finds an arrangement on the phone by a role and by its song, plays it from the list and stops it from the

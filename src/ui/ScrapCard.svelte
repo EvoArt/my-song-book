@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import { renderKit, strokesHeard } from '../core/dsp/kit'
   import { renderLine } from '../core/dsp/synth'
   import { activeVersion, copyVersion, PPQ, removeVersion, shiftOf, type Drum, type DrumHit, type Edits, type Id, type Scrap, type Tune, type Version, type WrittenChord } from '../core/model'
@@ -30,8 +30,8 @@
   import { attend } from './recall.svelte'
   import { attempt, book, save, title } from './store.svelte'
 
-  /** `linked`: the name is shown, and leads to the scrap's own page. */
-  let { scrap, linked = false }: { scrap: Scrap; linked?: boolean } = $props()
+  /** `linked`: the name is shown, and leads to the scrap's own page. `moves`: buttons that move it among others, beside the name. */
+  let { scrap, linked = false, moves }: { scrap: Scrap; linked?: boolean; moves?: Snippet } = $props()
 
   type Source = 'take' | 'tune' | 'both' | 'chords' | 'drums'
 
@@ -611,6 +611,7 @@
   <div class="row version-row">
     {#if linked}
       <h2 class="grow"><a href="#/scrap/{scrap.id}">{title(scrap)}</a></h2>
+      {@render moves?.()}
     {:else}
       <span class="grow small muted">Version</span>
     {/if}

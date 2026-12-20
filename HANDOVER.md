@@ -1,4 +1,4 @@
-# Handover, 2026-12-19
+# Handover, 2026-12-20
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
@@ -12,6 +12,8 @@ Rewrite it when you finish, so it never describes an older state.
 * On 2026-12-18 the user started trying it on the laptop (`npm run dev`), with a strum of their own and drums made up for it. The
   first thing they said: lining the drums up with the chords was hard, because nothing showed where the strums were. So the next piece
   was a picture of the take on its card, below.
+* 0.22.0: three small fixes from the lists: what comes after a round that is not whole bars, the order of a song's scraps, and sliders
+  that start in the middle. Made on `main`, as nothing else was in progress. The user asked for them and the release.
 * 0.21.0: the smaller things left from the lists: an arrangement plays from a list, the search box finds arrangements, and a meter on
   the Try page. Made on `main`, as nothing else was in progress. The user asked for the next piece of work and its release. Nothing they
   reported is waiting.
@@ -94,8 +96,6 @@ idea.
 
 ## Known and left alone, from A
 
-* Scraps in a song are in the order they were first recorded. There is no reordering; an arrangement has an
-  order of its own.
 * A loose take shows as a tune and is analysed as one until the user says what it is.
 * Converted scrap ledgers keep their `legacy/…` entries for good. Harmless, but untidy.
 * The `songs` store from 0.4.0 should go in a later release, with a database version 4.
@@ -192,7 +192,6 @@ measure:trial`, and `npm run e2e`, screenshots looked at. Not tried: Android, an
 
 ## Known and left alone, from C
 
-* If a round is not whole bars, what comes after it lines up with bars counted from the first time round, not the last.
 * An idea changed on a device whose clock is wrong, and ahead, is not brought up until that time has passed.
 * Ideas from before 0.8.0 count from when they were last changed. The first can come up by itself 14 days after that.
 
@@ -514,7 +513,6 @@ Known and left alone:
 * While recording along, what is in the headphones is folded to mono. The side and the room are lost there.
 * Every change mixes the whole trial again, room and all. Fine for a minute of trial on the laptop. A three-minute one with all of it on
   takes 4 s on the laptop, and more on a phone.
-* Range sliders that start in the middle (side, tone) are drawn filled from the left, as the others are.
 * There is no mix for one scrap by itself. A scrap's own page plays it plain. (A meter came in 0.21.0.)
 
 How it was checked: `npm test` (`test/mixer.test.ts`, and the MIDI tests for solo and pan), `npm run check`, and `npm run e2e`, which now
@@ -658,13 +656,32 @@ seen in the next stretch, decibels, and how far the whole was turned down), `npm
 from the deck, and on the laptop sees two bars of the meter move on a stereo mix. Screenshots `phone-found.png` and `try-meter.png`
 looked at. Not tried: Android, and anybody using it.
 
+## What 0.22.0 came to: three small fixes
+
+* After a piece that goes round, what comes next on the bar (`barFor` in `trial.ts`) counts bars from the start of its last time round.
+  When a round had been made a beat longer or shorter than whole bars, they were counted from the first, which put the next piece off
+  the bar of what was last heard. Bars of pieces played on top of each other are counted as before.
+* A song's scraps can be moved up and down its page with ↑ and ↓ beside each name. The order is on the song (`order`, `inSongOrder` and
+  `movedIn` in `model.ts`), and syncs and goes into song files with it. Scraps it does not name come after, as first recorded, which is
+  how every song stays until somebody moves one. "Try them together" and the home screen's list of what is in a song follow it.
+* The sliders on the Try page are drawn by the app: filled from the middle for the side, bass, middle and treble, from the start for the
+  rest, as far as the thumb, also while dragged (`filled` in `TryPage.svelte`).
+
+Decided without asking, and easy to change if the user disagrees:
+
+* Two orders made on two devices apart: the later one wins, whole, as for a title. Neither is half kept.
+* ↑ and ↓, not dragging, as the Try page has.
+
+How it was checked: `npm test` (the round of nine beats fails without the fix), `npm run check`, and `npm run e2e`, which moves Strum
+above Tune in Ode on the phone, finds it so on the home screen and after a reload, moves it back, and checks the slider of a piece to the
+left. Screenshots `phone-order.png` and `try-mix.png` looked at. Not tried: Android, and anybody using it.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
-1. Smaller things still on the lists above: what comes after a round that is not whole bars lines up with bars counted from the first
-   time round (`barFor` in `trial.ts`); scraps in a song in an order the user chooses; range sliders that start in the middle drawn
-   from the middle.
+1. Nothing small is left that is worth doing without the user. From the lists above, the next might be paging or grouping the home list
+   if it grows long, or a mix for one scrap by itself, but neither has been asked for.
 2. Short blocks for MP3, if the user hears pre-echo. A faster polyphase filter, if a phone is slow to make one.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in

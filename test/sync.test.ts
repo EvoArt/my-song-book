@@ -311,6 +311,17 @@ describe('sync', () => {
   })
 })
 
+test("a song's order and its title, changed on two devices apart, are both kept, and two orders give one of them whole", () => {
+  const song = newSong('Song', 1)
+  const base = commit(emptyLedger(song.id, 'song'), song, 'a')
+  const onA = commit(base, { ...song, order: ['x', 'y', 'z'], updatedAt: 2 }, 'a')
+  const onB = commit(base, { ...song, title: 'Better', updatedAt: 3 }, 'b')
+  expect(songFrom(combine(onA, onB))).toMatchObject({ title: 'Better', order: ['x', 'y', 'z'] })
+  const otherOrder = commit(onB, { ...songFrom(onB)!, order: ['z', 'x', 'y'], updatedAt: 4 }, 'b')
+  expect(songFrom(combine(onA, otherOrder))!.order).toEqual(['z', 'x', 'y'])
+  expect(songFrom(combine(otherOrder, onA))!.order).toEqual(['z', 'x', 'y'])
+})
+
 test('fields from a newer app survive', () => {
   const song = { ...newSong('x'), mood: 'blue' } as Song
   const scrap = { ...newScrap('tune', 'r1', song.id), colour: 'red' } as Scrap

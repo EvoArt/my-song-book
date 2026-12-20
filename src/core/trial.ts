@@ -390,12 +390,15 @@ export function nearestSpeed(from: number, to: number): number {
 function barFor(grid: Laid, lag: number, when: { after: number } | { near: number }): number {
   const bar = grid.traits.beatsPerBar * PPQ
   const want = 'after' in when ? when.after : when.near
-  const at = (n: number) => grid.line(n * bar) + lag
+  // After one that goes round, bars are counted from the start of its last time round, which need not be whole bars from the
+  // first: a round may have been made a beat longer or shorter.
+  const base = 'after' in when && grid.round !== null ? (grid.times - 1) * grid.round * PPQ : 0
+  const at = (n: number) => grid.line(base + n * bar) + lag
   let n = Math.round((want - at(0)) / (at(1) - at(0)))
   while (at(n) >= want) n--
   while (at(n) < want) n++
   if ('near' in when && want - at(n - 1) <= at(n) - want) n--
-  return n * bar
+  return base + n * bar
 }
 
 export const lengthOf = (placed: Placed[]): number => Math.max(0, ...placed.map((p) => p.end))

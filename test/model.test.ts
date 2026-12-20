@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { decodeWav, encodeWav, toFloat, toInt16 } from '../src/core/dsp/wav'
 import { convertSong, type SongV1 } from '../src/core/legacy'
-import { activeVersion, addTake, copyScrap, copyVersion, looseScrap, newScrap, recordingsUsed, removeVersion, shiftOf, tidyTag } from '../src/core/model'
+import { activeVersion, addTake, copyScrap, copyVersion, inSongOrder, looseScrap, movedIn, newScrap, recordingsUsed, removeVersion, shiftOf, tidyTag } from '../src/core/model'
 import { sheetFor, type Listening, write } from '../src/core/transcribe'
 
 describe('versions', () => {
@@ -67,6 +67,32 @@ describe('scraps', () => {
 
   test('tags are kept alike however they are typed', () => {
     expect(tidyTag('  Chorus   Maybe ')).toBe('chorus maybe')
+  })
+})
+
+describe('the order of a song', () => {
+  const made = (name: string, at: number) => ({ ...newScrap('tune', name, 'song', name, at), id: name })
+  const [a, b, c, d] = [made('a', 1), made('b', 2), made('c', 3), made('d', 4)]
+  const names = (x: { id: string }[]) => x.map((s) => s.id)
+
+  test('until it is changed, scraps are in the order they were first recorded', () => {
+    expect(names(inSongOrder([c, a, b]))).toEqual(['a', 'b', 'c'])
+    expect(names(inSongOrder([c, a, b], []))).toEqual(['a', 'b', 'c'])
+  })
+
+  test('once changed, those it names come first, and one glued in later goes at the end', () => {
+    expect(names(inSongOrder([a, b, c, d], ['c', 'a', 'b']))).toEqual(['c', 'a', 'b', 'd'])
+    // One that has gone to another song is not here to be shown, and what is left keeps its order.
+    expect(names(inSongOrder([a, b], ['c', 'b', 'a']))).toEqual(['b', 'a'])
+  })
+
+  test('moving one swaps it with its neighbour, and names every one shown', () => {
+    const shown = inSongOrder([a, b, c, d], ['c', 'a'])
+    expect(movedIn(shown, 'a', -1)).toEqual(['a', 'c', 'b', 'd'])
+    expect(movedIn(shown, 'd', -1)).toEqual(['c', 'a', 'd', 'b'])
+    expect(movedIn(shown, 'c', -1)).toEqual(['c', 'a', 'b', 'd'])
+    expect(movedIn(shown, 'd', 1)).toEqual(['c', 'a', 'b', 'd'])
+    expect(names(inSongOrder([a, b, c, d], movedIn(shown, 'b', 1)))).toEqual(['c', 'a', 'd', 'b'])
   })
 })
 
