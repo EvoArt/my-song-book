@@ -143,6 +143,15 @@ for (const l of longs) {
   const widths = l.slice(1).map((v, i) => v - l[i]).join(',')
   if (!mmRows.some((r) => r.slice(0, 22).join(',') === widths)) throw new Error('band widths not in minimp3: ' + widths)
 }
+// ---- scalefactor bands, short blocks: minimp3 has each width three times over, once for each window
+const shorts = [...bands.matchAll(/\{\s*\{[^}]*\}\s*,\s*\{([^}]*)\}\s*\}/g)].map((m) => numbers(m[1]))
+if (shorts.length !== 3 || shorts.some((s) => s.length !== 14 || s[13] !== 192)) throw new Error('short bands')
+const mmShort = arrayAfter(mm, 'static const uint8_t g_scf_short[8][40] =')
+const mmShortRows = [...mmShort.matchAll(/\{([^}]*)\}/g)].map((m) => numbers(m[1]))
+for (const s of shorts) {
+  const widths = s.slice(1).flatMap((v, i) => [v - s[i], v - s[i], v - s[i]]).join(',')
+  if (!mmShortRows.some((r) => r.slice(0, 39).join(',') === widths)) throw new Error('short band widths not in minimp3: ' + widths)
+}
 
 const line = (a) => a.join(',')
 let ts = `/**
@@ -160,6 +169,13 @@ export const LONG_BANDS: Record<number, readonly number[]> = {
   44100: [${line(longs[0])}],
   48000: [${line(longs[1])}],
   32000: [${line(longs[2])}],
+}
+
+/** Where each scalefactor band of a short block starts and ends, in the lines of one of its three windows. */
+export const SHORT_BANDS: Record<number, readonly number[]> = {
+  44100: [${line(shorts[0])}],
+  48000: [${line(shorts[1])}],
+  32000: [${line(shorts[2])}],
 }
 
 export interface PairTable {

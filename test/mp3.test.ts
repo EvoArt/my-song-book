@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { encodeMp3, Hybrid, MP3_DELAY, rateFor, resample } from '../src/core/dsp/mp3'
-import { PAIRS, QUADS } from '../src/core/dsp/mp3tables'
+import { PAIRS, QUADS, SHORT_BANDS } from '../src/core/dsp/mp3tables'
 import { framesOf, Synthesis } from './support/mp3'
 
 const RATE = 48000
@@ -30,21 +30,25 @@ function snr(a: Float32Array | Float64Array, b: Float32Array | Float64Array, ski
   return 10 * Math.log10(s / e)
 }
 
-/** Through the encoder's filter bank and the decoder's, with nothing quantised in between. */
-function roundTrip(x: Float32Array): { out: Float64Array; lines: Float64Array[] } {
-  const bank = new Hybrid()
-  const synth = new Synthesis()
+/** Through the encoder's filter bank and the decoder's, with nothing quantised in between, each block of the type `typeOf` gives. */
+function roundTrip(x: Float32Array, typeOf: (g: number) => number = () => 0, rate = RATE): { out: Float64Array; lines: Float64Array[] } {
+  const bank = new Hybrid(rate)
+  const synth = new Synthesis(rate)
   const granules = Math.ceil((x.length + MP3_DELAY) / 576)
   const out = new Float64Array(granules * 576)
   const lines: Float64Array[] = []
   for (let g = 0; g < granules; g++) {
     const xr = new Float64Array(576)
-    bank.granule(x, g * 576, xr)
+    bank.granule(x, g * 576, xr, typeOf(g))
     lines.push(xr)
-    out.set(synth.granule(xr), g * 576)
+    out.set(synth.granule(xr, typeOf(g)), g * 576)
   }
   return { out, lines }
 }
+
+/** Long, start, short, stop, and round again, with a run of short blocks and a start right after a stop. */
+const SEQUENCE = [0, 0, 1, 2, 3, 1, 2, 2, 2, 3, 0, 1, 2, 3]
+const switching = (g: number) => SEQUENCE[g % SEQUENCE.length]
 
 describe('the tables', () => {
   test('every code table is complete and no code starts another', () => {
@@ -69,6 +73,34 @@ describe('the filter bank', () => {
     expect(snr(x, early, 2000)).toBeLessThan(10)
   })
 
+  test('gives it back through short blocks too, and those that join them to long ones, at every rate', () => {
+    for (const rate of [48000, 44100, 32000]) {
+      const x = noise(1, 0.3, rate)
+      const { out } = roundTrip(x, switching, rate)
+      expect(snr(x, Float32Array.from(out.subarray(MP3_DELAY, MP3_DELAY + x.length)), 2000)).toBeGreaterThan(60)
+    }
+  })
+
+  test('a short block puts a click in the window that holds it', () => {
+    // block g's windows are made from about (g - 1) * 576 + 192k - 241 to 192 on, for k from 1 to 3
+    const g = 20
+    for (let w = 0; w < 3; w++) {
+      const x = new Float32Array(RATE)
+      x[(g - 1) * 576 + 192 * (w + 1) - 241 + 96] = 1
+      const { lines } = roundTrip(x, (k) => (k === g ? 2 : k === g - 1 ? 1 : k === g + 1 ? 3 : 0))
+      const each = [0, 1, 2].map((v) => {
+        let e = 0
+        for (let b = 0; b < 13; b++) {
+          const [from, to] = [SHORT_BANDS[RATE][b], SHORT_BANDS[RATE][b + 1]]
+          for (let i = 3 * from + v * (to - from); i < 3 * from + (v + 1) * (to - from); i++) e += lines[g][i] ** 2
+        }
+        return e
+      })
+      expect(each.indexOf(Math.max(...each))).toBe(w)
+      expect(each[w] / each.reduce((a, v) => a + v, 0)).toBeGreaterThan(0.6)
+    }
+  })
+
   test('puts a sine in the line of its frequency', () => {
     const hz = (100.5 * RATE) / 1152 // the middle of line 100
     const { lines } = roundTrip(sine(hz, 0.3))
@@ -86,6 +118,15 @@ describe('the filter bank', () => {
     for (const xr of lines.slice(4, 60)) for (const v of xr) e += v * v
     const power = x.reduce((s, v) => s + v * v, 0) / x.length
     expect(e / 56 / power).toBeCloseTo(2, 1) // LINES_PER_POWER
+  })
+
+  test('and as much in each short window as in a long block', () => {
+    const x = noise(1, 0.3)
+    const { lines } = roundTrip(x, () => 2)
+    let e = 0
+    for (const xr of lines.slice(4, 60)) for (const v of xr) e += v * v
+    const power = x.reduce((s, v) => s + v * v, 0) / x.length
+    expect(e / 56 / 3 / power).toBeCloseTo(2, 1)
   })
 })
 
@@ -125,6 +166,35 @@ describe('the file', () => {
   test('two channels are written as mid and side', () => {
     const frames = framesOf(encodeMp3([sine(440, 1), sine(660, 1)], RATE).bytes)
     expect(frames.every((f) => f.mode === 1 && f.modeExtension === 2 && f.kbps === 256)).toBe(true)
+  })
+
+  test('short blocks come where something starts at once, with the windows that join them either side', () => {
+    const stereo = [strokes(3), strokes(3).map((v, i) => 0.5 * v + 0.1 * Math.sin(i / 20))]
+    for (const sides of [[strokes(3)], stereo]) {
+      const frames = framesOf(encodeMp3(sides, RATE).bytes).slice(1)
+      const channels = sides.length
+      const types = frames.flatMap((f) => [0, 1].map((gr) => f.types[gr * channels]))
+      // both channels alike
+      for (const f of frames) for (let gr = 0; gr < 2; gr++) expect(f.types[gr * channels + channels - 1]).toBe(f.types[gr * channels])
+      types.forEach((t, g) => {
+        const before = types[g - 1] ?? 0
+        if (t === 1) expect(types[g + 1] ?? 2).toBe(2)
+        if (t === 2) expect([1, 2]).toContain(before)
+        if (t === 3) expect(before).toBe(2)
+        if (t === 0 || t === 1) expect(before === 0 || before === 3).toBe(true)
+      })
+      // twice a second, for three seconds
+      const runs = types.filter((t, g) => t === 2 && types[g - 1] !== 2).length
+      expect(runs).toBeGreaterThanOrEqual(5)
+      expect(runs).toBeLessThanOrEqual(7)
+    }
+  })
+
+  test('a hum has no short blocks, and an MP3 told not to use them neither', () => {
+    // faded out, as stopping dead is a click, which does get them
+    const x = hum(3).map((v, i, a) => v * Math.min(1, (a.length - i) / 2400))
+    expect(framesOf(encodeMp3([x], RATE).bytes).every((f) => f.types.every((t) => t === 0))).toBe(true)
+    expect(framesOf(encodeMp3([strokes(3)], RATE, 160, false).bytes).every((f) => f.types.every((t) => t === 0))).toBe(true)
   })
 
   test('silence costs nothing', () => {
@@ -209,13 +279,38 @@ describe.skipIf(!ffmpeg)('read back by ffmpeg', () => {
     expect(length).toBeLessThan(x.length + MP3_DELAY + 1152)
   })
 
-  test('at 44 100 and 32 000 Hz too', () => {
-    for (const rate of [44100, 32000]) expect(readBack([hum(2, rate)], rate).snr[0]).toBeGreaterThan(30)
+  test('at 44 100 and 32 000 Hz too, with short blocks', () => {
+    for (const rate of [44100, 32000]) {
+      expect(readBack([hum(2, rate)], rate).snr[0]).toBeGreaterThan(30)
+      const x = strokes(2, rate)
+      expect(framesOf(encodeMp3([x], rate).bytes).some((f) => f.types.includes(2))).toBe(true)
+      expect(readBack([x], rate).snr[0]).toBeGreaterThan(15)
+    }
   })
 
   test('noise, and strokes that start at once', () => {
     expect(readBack([dull(2, 0.3)]).snr[0]).toBeGreaterThan(15)
     expect(readBack([strokes(2)]).snr[0]).toBeGreaterThan(15)
+  })
+
+  test('strokes have less noise in front of them with short blocks than without', () => {
+    const x = strokes(3)
+    const onsets = [0.5, 1, 1.5, 2, 2.5]
+    /** dB of what the decoder adds in the 15 ms before each stroke, against what is there. */
+    const before = (short: boolean) => {
+      const y = decode(encodeMp3([x], RATE, 160, short).bytes, 1)[0].subarray(MP3_DELAY)
+      let s = 0
+      let e = 0
+      for (const t of onsets) {
+        for (let i = Math.round((t - 0.015) * RATE); i < Math.round((t - 0.001) * RATE); i++) {
+          s += x[i] * x[i]
+          e += (x[i] - y[i]) ** 2
+        }
+      }
+      return 10 * Math.log10(e / s)
+    }
+    expect(before(true)).toBeLessThan(before(false) - 5)
+    expect(readBack([x]).snr[0]).toBeGreaterThan(15)
   })
 
   test('two sides, each where it was', () => {

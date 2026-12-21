@@ -1,4 +1,4 @@
-# Handover, 2026-12-20
+# Handover, 2026-12-21
 
 For the next Claude session. `CLAUDE.md` has the rules, `plan.md` the order of work. This is only what they do not say.
 Rewrite it when you finish, so it never describes an older state.
@@ -12,6 +12,8 @@ Rewrite it when you finish, so it never describes an older state.
 * On 2026-12-18 the user started trying it on the laptop (`npm run dev`), with a strum of their own and drums made up for it. The
   first thing they said: lining the drums up with the chords was hard, because nothing showed where the strums were. So the next piece
   was a picture of the take on its card, below.
+* 0.23.0: short blocks for MP3, which was the one thing left under "Next" that could be checked without an ear. Made on `main`, as
+  nothing else was in progress. The user asked for it and the release.
 * 0.22.0: three small fixes from the lists: what comes after a round that is not whole bars, the order of a song's scraps, and sliders
   that start in the middle. Made on `main`, as nothing else was in progress. The user asked for them and the release.
 * 0.21.0: the smaller things left from the lists: an arrangement plays from a list, the search box finds arrangements, and a meter on
@@ -611,8 +613,7 @@ Decided without asking, and easy to change if the user disagrees:
 
 Known and left alone:
 
-* No short blocks. On sharp attacks it smears a little more noise in front of them than LAME (1.3 dB against 0.7 on a synthetic beat).
-  If the user hears pre-echo on drums or strums, short blocks are the fix: block switching, three short MDCTs, the short band tables.
+* No short blocks. They came in 0.23.0, below.
 * Encoding takes about 40 ms a second of sound in mono and 70 in stereo on the laptop: 13 s for three minutes of a stereo trial. Not
   timed on a phone. The filter bank is a third of it; a fast DCT for the polyphase matrix would help.
 * SNR is all that was measured, and it is not hearing. LAME shapes its noise to be heard less and can score lower and sound better.
@@ -676,13 +677,48 @@ How it was checked: `npm test` (the round of nine beats fails without the fix), 
 above Tune in Ode on the phone, finds it so on the home screen and after a reload, moves it back, and checks the slider of a piece to the
 left. Screenshots `phone-order.png` and `try-mix.png` looked at. Not tried: Android, and anybody using it.
 
+## What 0.23.0 came to: short blocks for MP3
+
+* Where something starts at once, the MP3 encoder (`mp3.ts`) codes the granule as three short blocks of 192 samples instead of one of
+  576, so the noise of coding the attack stays within a few ms of it. Blocks either side take the start and stop windows, in the order
+  the standard needs (`typeAfter`), and both channels of a stereo file switch together, as mid and side need.
+* What counts as an attack (`attackIn`): the filter bank's 32 subbands in six groups, about an octave each, and a group's energy in 4 ms
+  ten times what was near it in either of the 8 ms before, counting a tenth of the groups either side, and above about -60 dB. It
+  looks one granule ahead, from subband samples it makes anyway, so the file starts where it did.
+* The cap on noise, twice what was hidden just before, now goes from window to window inside short blocks and across between short and
+  long, through what each line could hide (`masking`). Without that, a short window that held the start of a stroke let its noise into
+  the quiet before it, and short blocks were worse than none.
+* Each short window has its own subblock gain; the scalefactors, the two Huffman regions split at line 36, and the side information
+  follow the standard. Mixed blocks are not used.
+* The short band tables are in `mp3tables.ts`, read by `tools/mp3tables.mjs` from PDMP3 and checked against minimp3's, like the rest.
+  `test/support/mp3.ts` decodes every kind of block, written from the standard apart from the encoder.
+
+Decided without asking, and easy to change if the user disagrees:
+
+* The thresholds (ten times, a tenth of the neighbours, -60 dB, twice) were chosen on synthetic strokes, a synthetic hum, and the real
+  singer and band from sam, by reading the numbers. Nobody has listened.
+* `encodeMp3(…, short = false)` keeps every block long. It is there to measure by, not offered to the user.
+
+Known and left alone:
+
+* On the synthetic beat it changes nothing that matters: its mouth sounds start softly, and the old cap already kept noise out of
+  the gaps. What is left there against LAME (1.3 dB more in the 15 ms before a hit against 0.7) is the quiet between hits being coded
+  at the threshold of hearing, not smearing: noise there is only 0.4 dB above the 15 ms before (LAME 0.1).
+* A stretch that stops dead in the middle of a wave is a click and gets short blocks, which is right.
+
+How it was checked: `npm test` (`test/mp3.test.ts`: the filter bank back within 60 dB through every kind of block at all three rates, a
+click in the short window that holds it, the energy of a short window, block types in an order the standard allows and the same on
+both sides, none in a hum that fades out, strokes with at least 5 dB less noise before them than with long blocks only, and short blocks
+at 44.1 and 32 kHz read back by ffmpeg), `npm run measure:mp3`, which now has a row with long blocks only and a take of strokes, and
+`npm run e2e`. Not tried: any player but ffmpeg and Edge, and any ear.
+
 ## Next
 
 Without the user, in this order unless there is a reason for another:
 
 1. Nothing small is left that is worth doing without the user. From the lists above, the next might be paging or grouping the home list
    if it grows long, or a mix for one scrap by itself, but neither has been asked for.
-2. Short blocks for MP3, if the user hears pre-echo. A faster polyphase filter, if a phone is slow to make one.
+2. A faster polyphase filter for MP3, if a phone is slow to make one.
 
 With the user, once they have time: any change to how hard a recording is pulled to the beat or into tune, to the odds in
 `harmony.ts` and `drums.ts`, to the styles in `groove.ts`, or to how the kit sounds.
@@ -728,8 +764,9 @@ Notes and chords:
 9. How the mixer sounds: whether the room is a room, whether "Even out" helps a hum, and whether the tone steps are big enough.
 10. Whether the picture of a take makes it easy to line the drums up with their own strum, and what was still hard.
 11. Whether a saved score opens in the user's own score program, and whether its notation, tab, chord diagrams and drums look right there.
-12. How a saved MP3 sounds against its WAV, on headphones: a hum, a strum, drums, and a mix with something to the side. The files from
-    `npm run measure:mp3` in `.mp3/` have LAME's beside them, at the same bit rate, for comparison.
+12. How a saved MP3 sounds against its WAV, on headphones: a hum, a strum, drums, and a mix with something to the side, and whether
+    anything is smeared in front of a strum or a hit. The files from `npm run measure:mp3` in `.mp3/` have LAME's beside them, at the
+    same bit rate, for comparison, and `strokes` is the hardest case.
 13. Whether the meter is worth its room on a phone, and whether playing an arrangement from a list is how they would want to hear one.
 
 ## Small traps

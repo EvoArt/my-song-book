@@ -15,6 +15,13 @@ export const LONG_BANDS: Record<number, readonly number[]> = {
   32000: [0,4,8,12,16,20,24,30,36,44,54,66,82,102,126,156,194,240,296,364,448,550,576],
 }
 
+/** Where each scalefactor band of a short block starts and ends, in the lines of one of its three windows. */
+export const SHORT_BANDS: Record<number, readonly number[]> = {
+  44100: [0,4,8,12,16,22,30,40,52,66,84,106,136,192],
+  48000: [0,4,8,12,16,22,28,38,50,64,80,100,126,192],
+  32000: [0,4,8,12,16,22,30,42,58,78,104,138,180,192],
+}
+
 export interface PairTable {
   /** How many values x and y each take, 0 to size - 1. Index x * size + y. */
   size: number

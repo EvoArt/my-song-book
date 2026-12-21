@@ -433,6 +433,11 @@ estimate once and silently emptied about half of all takes.
   Four such files validate against the MusicXML schema (4.1 draft) with xmllint, and music21 reads the same notes, chords, keys and
   tempos from them. No score program a person uses, such as MuseScore, has opened one.
 
+* Short blocks in MP3 (0.23.0, 2026-12-21): on synthetic strokes of noise that start at once, the noise added in the 15 ms before each
+  stroke falls from 4.3 dB of what is there to 1.0, against LAME's 2.4, and the overall distance from the waveform stays the same. On the
+  synthetic beat, a hum, and the real singer and band from sam, it changes by a dB at most. The thresholds were chosen on those same
+  sounds. Nobody has listened.
+
 * MP3 (0.20.0, 2026-12-18): ffmpeg reads every file the tests make without a warning, and gives the sound back 1057 samples late as the
   encoder says. The encoder's filter bank, through the decoder's own half written apart from it, comes back within 60 dB. At 160 kbit/s
   mono, against LAME at the same rate, both decoded by ffmpeg: a synthetic hum 39 dB from the original against LAME's 26, a strum 26

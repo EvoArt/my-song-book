@@ -15,6 +15,7 @@ import { decodeSides, encodeWav, toFloat, toInt16 } from '../src/core/dsp/wav'
 import { interleave } from '../src/core/mixer'
 import { beatbox, GROOVES } from '../test/support/beat'
 import { HUMAN, perform, TUNES } from '../test/support/hum'
+import { framesOf } from '../test/support/mp3'
 import { CAMPFIRE, strum } from '../test/support/strum'
 
 const RATE = 48000
@@ -70,19 +71,37 @@ function compare(x: Float32Array, y: Float32Array, shift: number, rate: number):
   return { snr: 10 * Math.log10(s / e), segmental: segs.reduce((a, v) => a + v, 0) / segs.length }
 }
 
-/** Of what comes in the 15 ms before each of `onsets`, how much more there is after coding, in dB: noise smeared before an attack. */
-function preEcho(x: Float32Array, y: Float32Array, shift: number, onsets: number[], rate: number): number {
+/**
+ * Of what comes in the 15 ms before each of `onsets`, how much more there is after coding, in dB; and how much more noise there is
+ * in those 15 ms than in the 15 before them, in dB: noise smeared before an attack, apart from what coding adds everywhere.
+ */
+function preEcho(x: Float32Array, y: Float32Array, shift: number, onsets: number[], rate: number): [number, number] {
   let before = 0
   let added = 0
+  let earlier = 0
+  const ms = (t: number) => Math.round(t * rate * 0.001)
   for (const t of onsets) {
     const at = Math.round(t * rate)
-    for (let i = Math.max(0, at - Math.round(0.015 * rate)); i < at - 0.001 * rate; i++) {
+    for (let i = Math.max(0, at - ms(15)); i < at - ms(1); i++) {
       const d = x[i] - (y[i + shift] ?? 0)
       before += x[i] * x[i]
       added += d * d
     }
+    for (let i = Math.max(0, at - ms(29)); i < at - ms(15); i++) earlier += (x[i] - (y[i + shift] ?? 0)) ** 2
   }
-  return 10 * Math.log10((before + added) / Math.max(before, 1e-20))
+  return [10 * Math.log10((before + added) / Math.max(before, 1e-20)), 10 * Math.log10(added / Math.max(earlier, 1e-20))]
+}
+
+/** Noise with little above 10 kHz that starts at once and dies away, twice a second: what long blocks alone find hardest. */
+function strokes(seconds: number): Float32Array {
+  let seed = 11
+  const x = Float32Array.from({ length: seconds * RATE }, () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff
+    return (seed / 0x7fffffff) * 2 - 1
+  })
+  const a = Math.exp((-2 * Math.PI * 4000) / RATE)
+  for (let pass = 0; pass < 3; pass++) for (let i = 1; i < x.length; i++) x[i] = (1 - a) * x[i] + a * x[i - 1]
+  return x.map((v, i) => v * Math.exp(-((i / RATE) % 0.5) * 12))
 }
 
 /** Twenty seconds of a stem from sam, both sides, at its own rate. */
@@ -107,6 +126,7 @@ test.skipIf(!ffmpeg)('MP3 against LAME', () => {
     { name: 'hum', sides: [perform(TUNES.twinkle.line, HUMAN)], rate: RATE },
     { name: 'strum', sides: [strum({ chords: [[0, 'major'], [9, 'minor'], [5, 'major'], [7, 'major']], tempo: 100, pattern: CAMPFIRE, seed: 2 })], rate: RATE },
     { name: 'beat', sides: [beat.samples], rate: RATE, onsets: beat.played.map((p) => p.time) },
+    { name: 'strokes', sides: [strokes(10)], rate: RATE, onsets: Array.from({ length: 19 }, (_, i) => 0.5 * (i + 1)) },
   ]
   for (const [name, file] of [['real voice', 'vocals'], ['real band', 'no_vocals']]) {
     const s = stem(file)
@@ -125,6 +145,7 @@ test.skipIf(!ffmpeg)('MP3 against LAME', () => {
     const t0 = performance.now()
     const ours = encodeMp3(sides, rate).bytes
     const ms = (performance.now() - t0) / (sides[0].length / rate)
+    const long = encodeMp3(sides, rate, kbps, false).bytes
     const theirs = lame(sides, rate, kbps)
     writeFileSync(new URL(`${file} (ours).mp3`, OUT), ours)
     writeFileSync(new URL(`${file} (lame).mp3`, OUT), theirs)
@@ -132,10 +153,13 @@ test.skipIf(!ffmpeg)('MP3 against LAME', () => {
       const decoded = decode(mp3, sides.length)
       const shift = lag(sides[0], decoded[0])
       const c = sides.map((x, i) => compare(x, decoded[i], shift, rate))
-      const echo = onsets ? `, ${preEcho(sides[0], decoded[0], shift, onsets, rate).toFixed(1)} dB more before attacks` : ''
+      const [more, rise] = onsets ? preEcho(sides[0], decoded[0], shift, onsets, rate) : [0, 0]
+      const echo = onsets ? `, ${more.toFixed(1)} dB more before attacks, noise ${rise.toFixed(1)} dB over that 15 ms earlier` : ''
       const dbs = (k: 'snr' | 'segmental') => c.map((v) => v[k].toFixed(1)).join(' and ')
       return `${who} ${dbs('snr')} dB, segmental ${dbs('segmental')} dB${echo}, ${shift === expected ? 'where expected' : `${shift} samples late`}`
     }
-    console.log(`${name} (${(sides[0].length / rate).toFixed(0)} s at ${rate}, ${kbps} kbit/s, encoded in ${ms.toFixed(0)} ms a second): ${row('ours', ours, MP3_DELAY)}; ${row('LAME', theirs, 1105)}`)
+    const short = framesOf(ours).slice(1).flatMap((f) => f.types).filter((t) => t === 2).length / sides.length
+    console.log(`${name} (${(sides[0].length / rate).toFixed(0)} s at ${rate}, ${kbps} kbit/s, encoded in ${ms.toFixed(0)} ms a second, ${short} short blocks):`)
+    console.log(`  ${row('ours', ours, MP3_DELAY)}\n  ${row('ours, long blocks only', long, MP3_DELAY)}\n  ${row('LAME', theirs, 1105)}`)
   }
 }, 600_000)
